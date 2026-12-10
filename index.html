@@ -175,7 +175,8 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 
   <section class="panel" id="p-set" hidden>
     <h2>Préparer le mode hors ligne</h2>
-    <p>Les listes Eduscol ne donnent pas d'ISBN. L'appli cherche donc, pour chaque titre, les ISBN de ses éditions françaises (Google Books et Open Library) et les garde sur ce téléphone. À faire une fois, en wifi, écran allumé : quelques minutes. Si Google Books limite les recherches, l'appli continue avec Open Library et complète plus tard.</p>
+    <p class="note" id="baseInfo"></p>
+    <p id="prepIntro">Les listes Eduscol ne donnent pas d'ISBN. L'appli cherche donc, pour chaque titre, les ISBN de ses éditions françaises (Google Books et Open Library) et les garde sur ce téléphone. À faire une fois, en wifi, écran allumé : quelques minutes. Si Google Books limite les recherches, l'appli continue avec Open Library et complète plus tard.</p>
     <div class="bar"><i id="bar"></i></div>
     <p class="small" id="prepInfo"></p>
     <button class="big2" type="button" id="prepBtn">Lancer la préparation</button>
@@ -224,12 +225,16 @@ let cur = load('edu.cur', null);    // visite en cours
 let buys = load('edu.buys', []);    // [{id, ts, visite, sid, isbn, ids, titre, auteur}]
 let queue = load('edu.q', []);      // opérations à envoyer au Sheet
 let cfg = load('edu.cfg', { url: '', key: '' });
+let base = { isbn: {}, counts: {}, generated: '' }; // index livré avec l'appli (BnF + Open Library)
 let assocIsbn = null, lastShown = null, sessForm = false;
 const saveIdx = () => { store('edu.idx', idx); store('edu.done', done); };
 const saveBuys = () => { store('edu.buys', buys); store('edu.q', queue); };
 
-const nIsbn = () => Object.keys(idx).length;
-const prepared = () => D.length && Object.keys(done).length >= D.length * 0.9;
+function idsFor(isbn) { const a = [...(base.isbn[isbn] || [])]; for (const i of idx[isbn] || []) if (!a.includes(i)) a.push(i); return a; }
+const nIsbn = () => { let n = Object.keys(base.isbn).length; for (const k in idx) if (!base.isbn[k]) n++; return n; };
+const hasBase = () => Object.keys(base.isbn).length > 0;
+const prepared = () => D.length && (hasBase() || Object.keys(done).length >= D.length * 0.9);
+const isbnCount = i => Math.max(done[i] || 0, base.counts[i] || 0);
 function refreshStatus() {
   const on = navigator.onLine;
   let sheet = '';
@@ -429,8 +434,8 @@ function show(h) {
   $('result').querySelectorAll('[data-unbuy]').forEach(x => x.onclick = () => removeBuy(x.dataset.unbuy));
 }
 async function handleIsbn(isbn) {
-  const ids = idx[isbn];
-  if (ids && ids.length) {
+  const ids = idsFor(isbn);
+  if (ids.length) {
     vibrate(ownerOf(isbn, ids) ? [200] : [90, 60, 90]);
     const h = { isbn, ts: Date.now(), ids: [...ids], state: 'found' };
     const old = hist.find(x => x.isbn === isbn); if (old && old.title) h.title = old.title;
@@ -615,7 +620,7 @@ function renderList() {
     const action = assocIsbn ? '' : mine ? '<span class="small ok">À moi ✓</span>' : `<button type="button" data-own="${e.i}">Je l'ai déjà</button>`;
     return `<li class="li-row ${assocIsbn ? 'pick' : ''} ${mine ? 'mine' : ''}" data-id="${e.i}"><div>
       <div class="t">${esc(e.t)}</div><div class="meta">${esc(e.a || 'Anonyme')} · ${esc(e.e)}</div>
-      <div class="meta">${esc(label(e))}${e.g ? ' · ' + tagTxt(e) : ''}${done[e.i] > 0 ? ` · <span class="ok">${done[e.i]} ISBN</span>` : done[e.i] === 0 ? ' · aucun ISBN trouvé' : ''}</div></div>${action}</li>`;
+      <div class="meta">${esc(label(e))}${e.g ? ' · ' + tagTxt(e) : ''}${isbnCount(e.i) > 0 ? ` · <span class="ok">${isbnCount(e.i)} ISBN</span>` : (done[e.i] === 0 || base.counts[e.i] === 0) ? ' · aucun ISBN trouvé' : ''}</div></div>${action}</li>`;
   }).join('') || '<li class="empty">Aucun titre ne correspond.</li>';
 }
 $('q').oninput = renderList; $('cyc').onchange = renderList; $('own').onchange = renderList;
@@ -633,7 +638,7 @@ $('bookList').onclick = ev => {
   addIsbn(isbn, id); saveIdx();
   pend = pend.filter(x => x !== isbn); store('edu.pend', pend);
   const old = hist.find(x => x.isbn === isbn);
-  const h = { isbn, ts: Date.now(), ids: idx[isbn], state: 'found', title: old && old.title };
+  const h = { isbn, ts: Date.now(), ids: idsFor(isbn), state: 'found', title: old && old.title };
   pushHist(h); show(h); endAssoc(); refreshStatus(); window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 
@@ -732,8 +737,18 @@ window.addEventListener('online', () => { refreshStatus(); flushPending(); sync(
 window.addEventListener('offline', refreshStatus);
 renderSess();
 setSheetState(cfg.url ? 'Sheet configuré.' : 'Pas encore relié : vos achats sont gardés sur ce téléphone.');
-fetch('data.json').then(r => r.json()).then(data => {
-  D = data; refreshStatus(); renderHist(); renderList(); renderMine(); renderPrep(); renderSess();
+async function loadBase() {
+  try {
+    const j = await (await fetch('isbn-index.json')).json();
+    if (j && j.isbn) base = j;
+  } catch {}
+  if (hasBase()) {
+    const cov = Object.values(base.counts).filter(x => x > 0).length;
+    $('baseInfo').textContent = `Index livré avec l'appli (catalogue de la BnF et Open Library, mis à jour le ${new Date(base.generated).toLocaleDateString('fr-FR')}) : ${Object.keys(base.isbn).length.toLocaleString('fr-FR')} ISBN pour ${cov} titres sur ${D.length}. L'appli marche déjà hors ligne ; la préparation ci-dessous est facultative (elle ajoute des éditions trouvées sur Google Books).`;
+  }
+}
+fetch('data.json').then(r => r.json()).then(async data => {
+  D = data; await loadBase(); refreshStatus(); renderHist(); renderList(); renderMine(); renderPrep(); renderSess();
   if (!prepared()) tab('set');
   flushPending();
   if (cfg.url && navigator.onLine) sync().then(() => { if (!queue.length) pull(); });
