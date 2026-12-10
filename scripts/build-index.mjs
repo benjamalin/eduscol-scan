@@ -55,11 +55,12 @@ export function parseBnf(xml) {
   return { records: out, total: n };
 }
 
-const cql = s => s.replace(/["\\]/g, ' ').replace(/\s+/g, ' ').trim();
-async function bnf(e) {
+// mots significatifs seulement : évite les échecs sur les apostrophes (« d'Houdini ») et la ponctuation
+const cql = s => M.sig(s).filter(w => w.length > 1).join(' ');
+async function bnf(e, { withAuthor = true } = {}) {
   const qt = cql(M.queryTitle(e)), sn = M.surnames(e)[0];
   let q = `bib.title all "${qt}"`;
-  if (sn) q += ` and bib.author all "${cql(sn)}"`;
+  if (sn && withAuthor) q += ` and bib.author all "${sn}"`;
   const several = !sn || /plusieurs/i.test(e.e) || e.g === 'P';
   const maxPages = several ? 8 : 3;
   const recs = [];
@@ -99,6 +100,21 @@ async function main() {
           }
           ok++;
         } catch (err) { console.warn(`  ${name} ✗ ${e.t} : ${err.message}`); }
+      }
+      // 2e chance : sans l'auteur dans la requête, puis morceau par morceau pour les titres à virgule
+      if (ok && !found.size) {
+        const variants = [e];
+        if (e.t.includes(', ')) for (const part of e.t.replace(/\([^)]*\)/g, '').split(', ')) if (M.sig(part).some(w => w.length >= 4)) variants.push({ ...e, k: 'Variante', t: part.trim() });
+        for (const v of variants) {
+          try {
+            for (const c of await bnf(v, { withAuthor: v !== e })) if (match(v, c)) for (const raw of c.isbns) {
+              const i = M.toIsbn13(raw);
+              if (i && M.isFrench(i) && !found.has(i)) { found.add(i); src.bnf++; }
+            }
+          } catch {}
+          if (found.size) break;
+          await sleep(300);
+        }
       }
       if (!ok) fails.push(e.i);
       for (const i of found) (isbn[i] ||= []).includes(e.i) || isbn[i].push(e.i);
