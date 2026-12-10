@@ -8,7 +8,7 @@ Adresse : https://benjamalin.github.io/eduscol-scan/
 
 1. Ouvrez l'adresse dans **Chrome** sur Android.
 2. Ouvrez le menu ⋮ et choisissez **Installer l'application** (ou **Ajouter à l'écran d'accueil**).
-3. Onglet **Réglages** : en wifi, touchez **Lancer la préparation** en gardant l'écran allumé. Comptez 10 à 15 minutes.
+3. Onglet **Réglages** : en wifi, touchez **Lancer la préparation** en gardant l'écran allumé. Comptez quelques minutes.
 
 ## En bouquinerie
 
