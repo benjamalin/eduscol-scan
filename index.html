@@ -5,7 +5,7 @@
 <title>Bouquinerie Eduscol</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#174a3a">
-<meta name="description" content="Scanner les codes-barres en bouquinerie pour repérer les livres des listes de référence Eduscol, cycles 2 et 3, même sans réseau.">
+<meta name="description" content="Scanner les codes-barres en bouquinerie pour repérer les livres des listes de référence Eduscol, cycles 2 et 3, suivre ses achats par visite et les sauvegarder dans Google Sheets.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -14,8 +14,8 @@
    IDEA: le tampon du bibliothécaire posé sur la fiche du livre.
    PICTURE: le viseur caméra, puis un grand tampon jaune « Dans la liste ».
    COLOUR and TYPE: toile de reliure verte, papier blanc, tampon jaune ; police système.
-   LAYOUT: une colonne pour le téléphone, viseur en haut, résultat dessous, onglets en bas. */
-:root{color-scheme:light dark;--bg:light-dark(#f4f7f5,#0d1914);--card:light-dark(#fff,#152821);--ink:light-dark(#10241c,#e6f0eb);--mute:light-dark(#52685e,#9db3a8);--line:light-dark(#d5e0da,#26413a);--green:#174a3a;--green2:light-dark(#1f6b52,#5fc39a);--sun:#ffd23f;--warn:light-dark(#9a5b00,#ffb44d);--bad:light-dark(#6b7a73,#8fa29a)}
+   LAYOUT: une colonne pour le téléphone, visite et viseur en haut, résultat dessous, onglets. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f7f5,#0d1914);--card:light-dark(#fff,#152821);--ink:light-dark(#10241c,#e6f0eb);--mute:light-dark(#52685e,#9db3a8);--line:light-dark(#d5e0da,#26413a);--green:#174a3a;--green2:light-dark(#1f6b52,#5fc39a);--sun:#ffd23f;--warn:light-dark(#9a5b00,#ffb44d);--bad:light-dark(#6b7a73,#8fa29a);--have:light-dark(#fff3cc,#3a3214)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
@@ -29,19 +29,27 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 <body>
 
 <style>
-header{background:var(--green);color:#fff;padding:14px 0 18px}
+header{background:var(--green);color:#fff;padding:14px 0 10px}
 header h1{margin:0;font-size:24px;line-height:1.1;letter-spacing:-.01em}
 header p{margin:4px 0 0;font-size:14px;color:#cfe5da}
-.pill{display:inline-block;padding:1px 8px;border-radius:99px;background:#0e3326;font-size:13px;margin-left:4px}
-.pill.on{background:#2f7d5f}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;background:#0e3326;font-size:13px;margin-left:4px;white-space:nowrap}
+.pill.on{background:#2f7d5f}.pill.wait{background:#7a5a00}
+.sess{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#0e3326;border-radius:14px;padding:8px 8px 8px 14px;margin-top:10px;color:#e6f0eb}
+.sess .txt{flex:1 1 160px;font-size:15px;line-height:1.3}
+.sess .txt b{display:block;color:#fff}
+.sess input{flex:1 1 160px;min-height:44px;border-radius:10px;border:1px solid #4d7d6b;background:#174a3a;color:#fff;padding:0 10px;font-size:16px}
+.sess input::placeholder{color:#9fbfb1}
+.sess button{background:#174a3a;color:#fff;border-color:#4d7d6b}
+.sess button.go{background:var(--sun);color:#1d1600;border:0;font-weight:700}
 </style>
 <header><div class="wrap">
   <h1>Bouquinerie Eduscol</h1>
   <p id="status">Chargement des listes…</p>
+  <div class="sess" id="sess"></div>
 </div></header>
 
 <style>
-.scan{background:var(--green);padding-bottom:16px}
+.scan{background:var(--green);padding:6px 0 16px}
 .viewer{position:relative;aspect-ratio:4/3;background:#06120d;border-radius:16px;overflow:hidden}
 .viewer video{width:100%;height:100%;object-fit:cover;display:block}
 .viewer .aim{position:absolute;left:12%;right:12%;top:38%;bottom:38%;border:3px solid var(--sun);border-radius:10px;box-shadow:0 0 0 999px rgba(0,0,0,.25);pointer-events:none}
@@ -86,29 +94,34 @@ form.manual input::placeholder{color:#9fbfb1}
 .verdict.no{color:var(--bad)}.verdict.maybe{color:var(--warn)}
 .isbn{margin-top:8px;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
 .book{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
-.book:first-of-type{border-top:0}
 .book b{display:block;font-size:18px;line-height:1.25}
 .meta{font-size:14px;color:var(--mute)}
 .tag{display:inline-block;font-size:13px;padding:0 8px;border-radius:99px;background:light-dark(#e3f1ea,#1f3c31);color:var(--green2);margin:4px 4px 0 0;white-space:nowrap}
-.seen{margin-top:6px;font-size:14px}
+.have{margin-top:12px;background:var(--have);border-radius:12px;padding:10px 12px;font-weight:650;line-height:1.35}
+.have small{display:block;font-weight:400;color:var(--mute);font-size:14px}
+.buy{flex:1 1 auto;background:var(--green);color:#fff;border:0;font-weight:700;min-height:50px}
 .card .row button{flex:1 1 auto}
 </style>
 <div class="wrap"><div id="result" aria-live="polite"></div></div>
 
 <style>
-nav.tabs{display:flex;gap:6px;margin:20px 0 10px;overflow-x:auto}
-nav.tabs button{flex:1 0 auto;border-radius:99px}
+nav.tabs{display:flex;gap:6px;margin:20px 0 10px;overflow-x:auto;padding-bottom:2px}
+nav.tabs button{flex:1 0 auto;border-radius:99px;padding:0 10px;font-size:15px}
 nav.tabs button[aria-selected=true]{background:var(--green);color:#fff;border-color:var(--green)}
 .panel{padding-bottom:40px}
 .list{list-style:none;margin:0;padding:0}
 .list li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
 .list li.pick{cursor:pointer}
 .list li.pick:hover{border-color:var(--green2)}
+.list li.mine{border-left:5px solid var(--sun)}
 .list .t{font-weight:650;line-height:1.3}
+.li-row{display:flex;gap:10px;align-items:flex-start}
+.li-row>div{flex:1}
+.li-row button{flex:none;min-height:40px;font-size:14px;padding:0 12px}
 .empty{color:var(--mute);text-align:center;padding:24px 8px}
-.filters{display:flex;gap:8px;margin-bottom:10px}
+.filters{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
 .filters input,.filters select{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px}
-.filters input{flex:1}
+.filters input{flex:1 1 180px}
 .banner{background:var(--sun);color:#1d1600;border-radius:12px;padding:10px 12px;margin-bottom:10px;display:flex;gap:8px;align-items:center}
 .banner span{flex:1}
 .banner button{background:#fff;border:0}
@@ -117,13 +130,25 @@ nav.tabs button[aria-selected=true]{background:var(--green);color:#fff;border-co
 .big2{background:var(--green);color:#fff;border:0;font-weight:700;width:100%;min-height:52px;margin-top:8px}
 .small{font-size:14px;color:var(--mute)}
 .panel h2{font-size:20px;margin:6px 0 8px}
+.panel h3{font-size:16px;margin:18px 0 6px;color:var(--mute)}
 .ok{color:var(--green2)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.stats div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
+.stats b{display:block;font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}
+.stats span{font-size:13px;color:var(--mute)}
+.field{display:block;margin:10px 0}
+.field span{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
+.field input{width:100%;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px}
+ol.steps{padding-left:20px;margin:6px 0}ol.steps li{margin-bottom:6px}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:12px;max-height:260px}
+hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 </style>
 <main class="wrap">
   <nav class="tabs" role="tablist">
-    <button role="tab" id="tab-hist" aria-selected="true">Mes scans</button>
-    <button role="tab" id="tab-list" aria-selected="false">Les listes</button>
-    <button role="tab" id="tab-prep" aria-selected="false">Hors ligne</button>
+    <button role="tab" id="tab-hist" aria-selected="true">Scans</button>
+    <button role="tab" id="tab-mine" aria-selected="false">Mes livres</button>
+    <button role="tab" id="tab-list" aria-selected="false">Listes</button>
+    <button role="tab" id="tab-set" aria-selected="false">Réglages</button>
   </nav>
 
   <section class="panel" id="p-hist">
@@ -131,23 +156,46 @@ nav.tabs button[aria-selected=true]{background:var(--green);color:#fff;border-co
     <ul class="list" id="histList"></ul>
   </section>
 
+  <section class="panel" id="p-mine" hidden>
+    <div class="stats" id="stats"></div>
+    <div id="mineList"></div>
+  </section>
+
   <section class="panel" id="p-list" hidden>
     <div class="banner" id="assocBanner" hidden><span id="assocText"></span><button type="button" id="assocCancel">Annuler</button></div>
     <div class="filters">
       <input id="q" type="search" placeholder="Titre ou auteur" aria-label="Rechercher">
-      <select id="cyc" aria-label="Cycle"><option value="">Tous</option><option value="2">Cycle 2</option><option value="3">Cycle 3</option></select>
+      <select id="cyc" aria-label="Cycle"><option value="">Tous cycles</option><option value="2">Cycle 2</option><option value="3">Cycle 3</option></select>
+      <select id="own" aria-label="Possession"><option value="">Tous</option><option value="need">Pas encore à moi</option><option value="have">Déjà à moi</option></select>
     </div>
     <p class="small" id="listCount"></p>
     <ul class="list" id="bookList"></ul>
   </section>
 
-  <section class="panel" id="p-prep" hidden>
+  <section class="panel" id="p-set" hidden>
     <h2>Préparer le mode hors ligne</h2>
     <p>Les listes Eduscol ne donnent pas d'ISBN. L'appli cherche donc, pour chaque titre, les ISBN de ses éditions françaises (Google Books et Open Library) et les garde sur ce téléphone. À faire une fois, en wifi : comptez 10 à 15 minutes, écran allumé.</p>
     <div class="bar"><i id="bar"></i></div>
     <p class="small" id="prepInfo"></p>
     <button class="big2" type="button" id="prepBtn">Lancer la préparation</button>
-    <p class="small">Si un livre de la liste n'est pas reconnu en rayon, ouvrez « Les listes » depuis la fiche du scan et touchez le bon titre : son ISBN sera retenu. Un scan inconnu fait hors ligne est revérifié automatiquement au retour du réseau.</p>
+    <p class="small">Si un livre de la liste n'est pas reconnu en rayon, touchez « C'est pourtant un titre de la liste… » sur la fiche du scan, puis le bon titre : son ISBN sera retenu.</p>
+
+    <hr>
+    <h2>Sauvegarde dans Google Sheets</h2>
+    <p class="small" id="sheetState"></p>
+    <ol class="steps">
+      <li>Sur Google Drive, créez un Google Sheet vide (par exemple « Mes livres Eduscol »).</li>
+      <li>Dans ce Sheet : <b>Extensions › Apps Script</b>. Effacez le contenu, collez le code (bouton ci-dessous) et remplacez <code>changez-moi</code> par une clé de votre choix.</li>
+      <li><b>Déployer › Nouveau déploiement</b>, type <b>Application Web</b>. Exécuter en tant que : <b>moi</b>. Qui a accès : <b>Tout le monde</b>. Autorisez l'accès à votre compte.</li>
+      <li>Copiez l'URL qui se termine par <code>/exec</code> et collez-la ici avec votre clé.</li>
+    </ol>
+    <div class="row"><button type="button" id="copyCode">Copier le code du script</button></div>
+    <details id="codeBox"><summary class="small">Voir le code</summary><pre id="codePre"></pre></details>
+    <label class="field"><span>URL de l'application Web</span><input id="cfgUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"></label>
+    <label class="field"><span>Clé</span><input id="cfgKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <button class="big2" type="button" id="cfgSave">Enregistrer et tester</button>
+    <div class="row"><button type="button" id="pullBtn">Récupérer depuis le Sheet</button></div>
+    <p class="small">Le Sheet est la sauvegarde : sur un autre téléphone, saisissez la même URL et la même clé, puis « Récupérer ». Hors ligne, les achats attendent sur le téléphone et partent au retour du réseau.</p>
     <p class="small">Sources : listes de référence Eduscol 2018, cycle 2 et cycle 3 (CM1-CM2).</p>
   </section>
 </main>
@@ -160,20 +208,32 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const pad = n => String(n).padStart(2, '0');
+const stamp = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const dayFr = t => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 
 let D = [];
 let idx = load('edu.idx', {});      // isbn13 -> [id]
 let done = load('edu.done', {});    // id -> nombre d'ISBN trouvés
 let hist = load('edu.hist', []);    // [{isbn, ts, ids, title, state}]
 let pend = load('edu.pend', []);    // ISBN à revérifier en ligne
-let assocIsbn = null, lastShown = null;
+let sessions = load('edu.sess', []); // [{id, lieu, start, end}]
+let cur = load('edu.cur', null);    // visite en cours
+let buys = load('edu.buys', []);    // [{id, ts, visite, sid, isbn, ids, titre, auteur}]
+let queue = load('edu.q', []);      // opérations à envoyer au Sheet
+let cfg = load('edu.cfg', { url: '', key: '' });
+let assocIsbn = null, lastShown = null, sessForm = false;
 const saveIdx = () => { store('edu.idx', idx); store('edu.done', done); };
+const saveBuys = () => { store('edu.buys', buys); store('edu.q', queue); };
 
 const nIsbn = () => Object.keys(idx).length;
 const prepared = () => D.length && Object.keys(done).length >= D.length * 0.9;
 function refreshStatus() {
   const on = navigator.onLine;
-  $('status').innerHTML = `${D.length} titres · ${nIsbn().toLocaleString('fr-FR')} ISBN en mémoire<span class="pill ${on ? 'on' : ''}">${on ? 'en ligne' : 'hors ligne'}</span>`;
+  let sheet = '';
+  if (cfg.url) sheet = queue.length ? `<span class="pill wait">Sheet : ${queue.length} en attente</span>` : '<span class="pill on">Sheet à jour</span>';
+  $('status').innerHTML = `${nIsbn().toLocaleString('fr-FR')} ISBN en mémoire<span class="pill ${on ? 'on' : ''}">${on ? 'en ligne' : 'hors ligne'}</span>${sheet}`;
 }
 function addIsbn(isbn, id) {
   const a = idx[isbn] || (idx[isbn] = []);
@@ -185,6 +245,124 @@ function bookHtml(e) {
   return `<div class="book"><b>${esc(e.t)}</b><div class="meta">${esc(e.a || 'Auteur anonyme')} · ${esc(e.e)}</div>
     <span class="tag">Cycle ${e.c}</span><span class="tag">${esc(e.k)}</span><span class="tag">Niveau ${esc(e.n)}</span>${e.g ? `<span class="tag">${tagTxt(e)}</span>` : ''}</div>`;
 }
+
+/* ---------- Visites et achats ---------- */
+const curSession = () => sessions.find(s => s.id === cur && !s.end) || null;
+const visiteLabel = s => `Visite du ${dayFr(s.start)}${s.lieu ? ' – ' + s.lieu : ''}`;
+const ownedByEntry = i => buys.find(b => b.ids.includes(i));
+const ownedByIsbn = isbn => isbn && buys.find(b => b.isbn === isbn);
+function ownerOf(isbn, ids) { return ownedByIsbn(isbn) || (ids || []).map(ownedByEntry).find(Boolean) || null; }
+function startSession(lieu) {
+  const s = { id: uid(), lieu: (lieu || '').trim(), start: Date.now(), end: null };
+  sessions.push(s); cur = s.id; store('edu.sess', sessions); store('edu.cur', cur); sessForm = false; renderSess(); return s;
+}
+function endSession() {
+  const s = curSession(); if (s) s.end = Date.now();
+  cur = null; store('edu.sess', sessions); store('edu.cur', cur); renderSess();
+}
+function renderSess() {
+  const s = curSession(), el = $('sess');
+  if (s) {
+    const n = buys.filter(b => b.sid === s.id).length;
+    el.innerHTML = `<div class="txt"><b>${esc(visiteLabel(s))}</b>${n} livre${n > 1 ? 's' : ''} acheté${n > 1 ? 's' : ''} pendant cette visite</div><button type="button" id="sessEnd">Terminer</button>`;
+    $('sessEnd').onclick = endSession;
+  } else if (sessForm) {
+    el.innerHTML = `<input id="sessLieu" placeholder="Lieu (facultatif)" aria-label="Lieu de la visite"><button type="button" class="go" id="sessGo">Démarrer</button><button type="button" id="sessNo">Annuler</button>`;
+    $('sessGo').onclick = () => startSession($('sessLieu').value);
+    $('sessLieu').onkeydown = ev => { if (ev.key === 'Enter') startSession($('sessLieu').value); };
+    $('sessNo').onclick = () => { sessForm = false; renderSess(); };
+    $('sessLieu').focus();
+  } else {
+    el.innerHTML = `<div class="txt">Pas de visite en cours</div><button type="button" class="go" id="sessNew">Commencer une visite</button>`;
+    $('sessNew').onclick = () => { sessForm = true; renderSess(); };
+  }
+}
+function rowOf(b) {
+  const ents = b.ids.map(i => D[i]).filter(Boolean);
+  return [b.id, stamp(b.ts), b.visite, b.isbn || '', b.titre, b.auteur, ents.length ? 'oui' : 'non',
+    [...new Set(ents.map(e => e.c))].join(', '), ents[0] ? ents[0].k : '', ents[0] ? ents[0].n : '', b.ids.join(',')];
+}
+function addBuy(b) { buys.push(b); queue.push({ op: 'add', row: rowOf(b) }); saveBuys(); afterBuysChange(); sync(); }
+function buyFrom(h) {
+  const s = curSession() || startSession('');
+  const ents = (h.ids || []).map(i => D[i]).filter(Boolean);
+  const [t, a] = (h.title || '').split(' — ');
+  addBuy({ id: uid(), ts: Date.now(), visite: visiteLabel(s), sid: s.id, isbn: h.isbn, ids: [...(h.ids || [])],
+    titre: ents[0] ? ents[0].t : (t || 'Titre inconnu'), auteur: ents[0] ? ents[0].a : (a || '') });
+  vibrate([30]);
+}
+function ownAlready(id) {
+  const e = D[id];
+  addBuy({ id: uid(), ts: Date.now(), visite: 'Déjà dans ma bibliothèque', sid: null, isbn: '', ids: [id], titre: e.t, auteur: e.a });
+}
+function removeBuy(id) {
+  const had = buys.some(b => b.id === id);
+  buys = buys.filter(b => b.id !== id);
+  const addIdx = queue.findIndex(o => o.op === 'add' && o.row[0] === id);
+  if (addIdx >= 0) queue.splice(addIdx, 1); else if (had) queue.push({ op: 'del', id });
+  saveBuys(); afterBuysChange(); sync();
+}
+function afterBuysChange() {
+  renderSess(); renderMine(); renderList(); renderHist(); refreshStatus();
+  if (lastShown) show(lastShown);
+}
+
+/* ---------- Google Sheet ---------- */
+let syncing = false;
+async function sync() {
+  refreshStatus();
+  if (syncing || !cfg.url || !navigator.onLine || !queue.length) return;
+  syncing = true;
+  try {
+    while (queue.length) {
+      const ops = queue.slice(0, 40);
+      const r = await fetch(cfg.url, { method: 'POST', body: JSON.stringify({ key: cfg.key, ops }) });
+      const j = await r.json();
+      if (!j.ok) { setSheetState('Erreur du Sheet : ' + (j.error || 'inconnue')); break; }
+      queue = queue.slice(ops.length); store('edu.q', queue);
+      setSheetState('Dernier envoi au Sheet : ' + stamp(Date.now()));
+    }
+  } catch { setSheetState('Envoi au Sheet impossible pour l\'instant, nouvel essai plus tard.'); }
+  syncing = false; refreshStatus();
+}
+async function pull() {
+  if (!cfg.url) { setSheetState('Renseignez d\'abord l\'URL et la clé.'); return false; }
+  try {
+    const r = await fetch(`${cfg.url}?key=${encodeURIComponent(cfg.key)}`);
+    const j = await r.json();
+    if (!j.ok) { setSheetState('Erreur du Sheet : ' + (j.error || 'inconnue')); return false; }
+    const pendingAdds = new Set(queue.filter(o => o.op === 'add').map(o => o.row[0]));
+    const pendingDels = new Set(queue.filter(o => o.op === 'del').map(o => o.id));
+    const remote = j.rows.filter(r => r[0] && !pendingDels.has(String(r[0]))).map(r => {
+      const old = buys.find(b => b.id === String(r[0]));
+      return { id: String(r[0]), ts: Date.parse(String(r[1]).replace(' ', 'T')) || Date.now(), visite: String(r[2]),
+        sid: old ? old.sid : ((sessions.find(s => visiteLabel(s) === String(r[2])) || {}).id || null), isbn: String(r[3] || ''), titre: String(r[4]), auteur: String(r[5]),
+        ids: String(r[10] || '').split(',').filter(Boolean).map(Number).filter(i => D[i]) };
+    });
+    buys = remote.concat(buys.filter(b => pendingAdds.has(b.id)));
+    saveBuys(); afterBuysChange();
+    setSheetState(`Sheet relié : ${j.rows.length} ligne${j.rows.length > 1 ? 's' : ''} récupérée${j.rows.length > 1 ? 's' : ''}.`);
+    return true;
+  } catch { setSheetState('Impossible de joindre le Sheet. Vérifiez l\'URL et que le déploiement est accessible à « Tout le monde ».'); return false; }
+}
+function setSheetState(t) { $('sheetState').textContent = t; }
+$('cfgUrl').value = cfg.url; $('cfgKey').value = cfg.key;
+$('cfgSave').onclick = async () => {
+  const url = $('cfgUrl').value.trim(), key = $('cfgKey').value.trim();
+  if (url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { setSheetState('L\'URL doit commencer par https://script.google.com/'); return; }
+  cfg = { url, key }; store('edu.cfg', cfg);
+  if (!url) { setSheetState('Sauvegarde Google Sheets désactivée.'); refreshStatus(); return; }
+  setSheetState('Test en cours…');
+  // les achats faits avant la liaison sont dans la file d'envoi : ils partent maintenant
+  if (await pull()) await sync();
+};
+$('pullBtn').onclick = () => { setSheetState('Récupération…'); pull(); };
+async function scriptCode() { const r = await fetch('sheet-script.gs'); return r.text(); }
+$('copyCode').onclick = async () => {
+  try { const code = await scriptCode(); $('codePre').textContent = code; await navigator.clipboard.writeText(code); $('copyCode').textContent = 'Code copié ✓'; }
+  catch { $('codeBox').open = true; $('copyCode').textContent = 'Copiez le code affiché dessous'; }
+};
+$('codeBox').addEventListener('toggle', async () => { if ($('codeBox').open && !$('codePre').textContent) $('codePre').textContent = await scriptCode().catch(() => ''); });
 
 /* ---------- Recherche en ligne d'un ISBN ---------- */
 async function getJSON(url, ms = 9000) {
@@ -210,13 +388,22 @@ function pushHist(h) {
   hist = hist.filter(x => x.isbn !== h.isbn); hist.unshift(h); hist = hist.slice(0, 300);
   store('edu.hist', hist); renderHist();
 }
+function ownHtml(h) {
+  const o = ownerOf(h.isbn, h.ids);
+  if (o) {
+    const justNow = cur && o.sid === cur;
+    return `<div class="have">${justNow ? 'Acheté pendant cette visite ✓' : 'Vous l\'avez déjà'}<small>${esc(o.visite)}${o.isbn && o.isbn !== h.isbn ? ' · autre édition' : ''}</small></div>
+      ${justNow ? `<div class="row"><button type="button" data-unbuy="${esc(o.id)}">Annuler cet achat</button></div>` : ''}`;
+  }
+  return `<div class="row"><button type="button" class="buy" id="buyBtn">Je l'achète</button></div>`;
+}
 function show(h) {
   lastShown = h;
   const ents = (h.ids || []).map(i => D[i]).filter(Boolean);
   const isbnLine = `<div class="isbn">ISBN ${h.isbn}${h.title ? ' · ' + esc(h.title) : ''}</div>`;
   let html;
   if (ents.length) {
-    html = `<div class="card found"><span class="stamp"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#174a3a"/><path d="M6.5 12.5l3.5 3.5 7.5-8" stroke="#ffd23f" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Dans la liste</span>${isbnLine}${ents.map(bookHtml).join('')}</div>`;
+    html = `<div class="card found"><span class="stamp"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#174a3a"/><path d="M6.5 12.5l3.5 3.5 7.5-8" stroke="#ffd23f" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Dans la liste</span>${isbnLine}${ents.map(bookHtml).join('')}${ownHtml(h)}</div>`;
   } else if (h.state === 'checking') {
     html = `<div class="card"><div class="verdict maybe">Recherche en ligne…</div>${isbnLine}</div>`;
   } else {
@@ -224,16 +411,20 @@ function show(h) {
       ? (prepared() ? 'Pas dans l\'index : probablement hors liste' : 'Index hors ligne pas encore préparé')
       : 'Pas dans les listes';
     const why = h.state === 'unknown' ? '<p class="small">Il sera revérifié automatiquement quand le réseau reviendra.</p>' : '';
+    const o = ownerOf(h.isbn, []);
     html = `<div class="card"><div class="verdict ${h.state === 'unknown' ? 'maybe' : 'no'}">${msg}</div>${isbnLine}${why}
-      <div class="row"><button type="button" id="assocBtn">C'est pourtant un titre de la liste…</button></div></div>`;
+      ${o ? ownHtml(h) : ''}
+      <div class="row"><button type="button" id="assocBtn">C'est pourtant un titre de la liste…</button>${o ? '' : '<button type="button" id="buyBtn">Je l\'achète quand même</button>'}</div></div>`;
   }
   $('result').innerHTML = html;
-  const b = $('assocBtn'); if (b) b.onclick = () => startAssoc(h.isbn);
+  const a = $('assocBtn'); if (a) a.onclick = () => startAssoc(h.isbn);
+  const b = $('buyBtn'); if (b) b.onclick = () => buyFrom(h);
+  $('result').querySelectorAll('[data-unbuy]').forEach(x => x.onclick = () => removeBuy(x.dataset.unbuy));
 }
 async function handleIsbn(isbn) {
   const ids = idx[isbn];
   if (ids && ids.length) {
-    vibrate([90, 60, 90]);
+    vibrate(ownerOf(isbn, ids) ? [200] : [90, 60, 90]);
     const h = { isbn, ts: Date.now(), ids: [...ids], state: 'found' };
     const old = hist.find(x => x.isbn === isbn); if (old && old.title) h.title = old.title;
     pushHist(h); show(h); return;
@@ -242,7 +433,7 @@ async function handleIsbn(isbn) {
     show({ isbn, state: 'checking' });
     try {
       const h = await checkOnline(isbn);
-      vibrate(h.ids.length ? [90, 60, 90] : [40]);
+      vibrate(h.ids.length ? (ownerOf(isbn, h.ids) ? [200] : [90, 60, 90]) : [40]);
       pushHist(h); if (!lastShown || lastShown.isbn === isbn) show(h); return;
     } catch { /* réseau défaillant : on bascule en hors ligne */ }
   }
@@ -349,13 +540,13 @@ $('manual').addEventListener('submit', ev => {
 });
 
 /* ---------- Onglets ---------- */
-const TABS = ['hist', 'list', 'prep'];
+const TABS = ['hist', 'mine', 'list', 'set'];
 function tab(name) {
   TABS.forEach(t => { $('tab-' + t).setAttribute('aria-selected', t === name); $('p-' + t).hidden = t !== name; });
 }
 TABS.forEach(t => $('tab-' + t).onclick = () => tab(t));
 
-/* ---------- Historique ---------- */
+/* ---------- Historique des scans ---------- */
 function renderHist() {
   const f = $('histFilter').value;
   const rows = hist.filter(h => f === 'all' || (h.ids && h.ids.length));
@@ -364,9 +555,10 @@ function renderHist() {
   $('histList').innerHTML = rows.length ? rows.map(h => {
     const ents = (h.ids || []).map(i => D[i]).filter(Boolean);
     const when = new Date(h.ts).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const mine = ownerOf(h.isbn, h.ids);
     const head = ents.length ? ents.map(e => `<div class="t">${esc(e.t)}</div><div class="meta">${esc(e.a || 'Anonyme')} · ${esc(label(e))}</div>`).join('')
       : `<div class="t">${esc(h.title || 'Titre inconnu')}</div><div class="meta">${h.state === 'unknown' ? 'À vérifier en ligne' : 'Hors liste'}</div>`;
-    return `<li>${head}<div class="isbn">${h.isbn} · ${when}</div></li>`;
+    return `<li class="${mine ? 'mine' : ''}">${head}<div class="isbn">${h.isbn} · ${when}${mine ? ' · à vous' : ''}</div></li>`;
   }).join('') : `<li class="empty">${f === 'found' ? 'Aucun livre de la liste scanné pour l\'instant.' : 'Aucun scan.'}</li>`;
 }
 $('histFilter').onchange = renderHist;
@@ -376,18 +568,50 @@ $('clearHist').onclick = () => {
   hist = []; store('edu.hist', hist); renderHist(); $('clearHist').textContent = 'Effacer';
 };
 
+/* ---------- Mes livres ---------- */
+function renderMine() {
+  const ownedIds = new Set(buys.flatMap(b => b.ids));
+  const c2 = D.filter(e => e.c === 2 && ownedIds.has(e.i)).length, c3 = D.filter(e => e.c === 3 && ownedIds.has(e.i)).length;
+  const n2 = D.filter(e => e.c === 2).length, n3 = D.filter(e => e.c === 3).length;
+  $('stats').innerHTML = `<div><b>${buys.length}</b><span>livre${buys.length > 1 ? 's' : ''} noté${buys.length > 1 ? 's' : ''}</span></div><div><b>${c2}<small>/${n2}</small></b><span>cycle 2</span></div><div><b>${c3}<small>/${n3}</small></b><span>cycle 3</span></div>`;
+  if (!buys.length) { $('mineList').innerHTML = '<p class="empty">Aucun livre pour l\'instant. Commencez une visite, scannez, puis touchez « Je l\'achète ». Les livres que vous aviez déjà se marquent dans l\'onglet Listes.</p>'; return; }
+  const groups = new Map();
+  [...buys].sort((a, b) => b.ts - a.ts).forEach(b => { if (!groups.has(b.visite)) groups.set(b.visite, []); groups.get(b.visite).push(b); });
+  $('mineList').innerHTML = [...groups].map(([v, items]) => `<h3>${esc(v)} · ${items.length}</h3><ul class="list">${items.map(b => {
+    const ents = b.ids.map(i => D[i]).filter(Boolean);
+    const meta = ents.length ? ents.map(label).join(' / ') : 'Hors liste';
+    return `<li class="li-row"><div><div class="t">${esc(b.titre)}</div><div class="meta">${esc(b.auteur || '')}${b.auteur ? ' · ' : ''}${esc(meta)}</div>${b.isbn ? `<div class="isbn">${b.isbn}</div>` : ''}</div><button type="button" data-del="${esc(b.id)}">Retirer</button></li>`;
+  }).join('')}</ul>`).join('');
+}
+$('mineList').onclick = ev => {
+  const btn = ev.target.closest('[data-del]'); if (!btn) return;
+  if (btn.dataset.armed) { removeBuy(btn.dataset.del); return; }
+  btn.dataset.armed = '1'; btn.textContent = 'Confirmer ?';
+  setTimeout(() => { if (btn.isConnected) { delete btn.dataset.armed; btn.textContent = 'Retirer'; } }, 3000);
+};
+
 /* ---------- Listes ---------- */
 function renderList() {
-  const q = M.norm($('q').value), c = $('cyc').value;
+  if (!D.length) return;
+  const q = M.norm($('q').value), c = $('cyc').value, own = $('own').value;
   const words = q ? q.split(' ') : [];
-  const rows = D.filter(e => (!c || String(e.c) === c) && words.every(w => M.norm(e.t + ' ' + e.a + ' ' + e.k).includes(w)));
+  const rows = D.filter(e => {
+    if (c && String(e.c) !== c) return false;
+    const mine = !!ownedByEntry(e.i);
+    if (own === 'have' && !mine) return false;
+    if (own === 'need' && mine) return false;
+    return words.every(w => M.norm(e.t + ' ' + e.a + ' ' + e.k).includes(w));
+  });
   $('listCount').textContent = `${rows.length} titre${rows.length > 1 ? 's' : ''}${rows.length > 120 ? ' (120 premiers affichés)' : ''}`;
-  $('bookList').innerHTML = rows.slice(0, 120).map(e => `<li class="${assocIsbn ? 'pick' : ''}" data-id="${e.i}">
-    <div class="t">${esc(e.t)}</div><div class="meta">${esc(e.a || 'Anonyme')} · ${esc(e.e)}</div>
-    <div class="meta">${esc(label(e))}${e.g ? ' · ' + tagTxt(e) : ''}${done[e.i] > 0 ? ` · <span class="ok">${done[e.i]} ISBN</span>` : done[e.i] === 0 ? ' · aucun ISBN trouvé' : ''}</div></li>`).join('')
-    || '<li class="empty">Aucun titre ne correspond.</li>';
+  $('bookList').innerHTML = rows.slice(0, 120).map(e => {
+    const mine = ownedByEntry(e.i);
+    const action = assocIsbn ? '' : mine ? '<span class="small ok">À moi ✓</span>' : `<button type="button" data-own="${e.i}">Je l'ai déjà</button>`;
+    return `<li class="li-row ${assocIsbn ? 'pick' : ''} ${mine ? 'mine' : ''}" data-id="${e.i}"><div>
+      <div class="t">${esc(e.t)}</div><div class="meta">${esc(e.a || 'Anonyme')} · ${esc(e.e)}</div>
+      <div class="meta">${esc(label(e))}${e.g ? ' · ' + tagTxt(e) : ''}${done[e.i] > 0 ? ` · <span class="ok">${done[e.i]} ISBN</span>` : done[e.i] === 0 ? ' · aucun ISBN trouvé' : ''}</div></div>${action}</li>`;
+  }).join('') || '<li class="empty">Aucun titre ne correspond.</li>';
 }
-$('q').oninput = renderList; $('cyc').onchange = renderList;
+$('q').oninput = renderList; $('cyc').onchange = renderList; $('own').onchange = renderList;
 function startAssoc(isbn) {
   assocIsbn = isbn; $('assocText').textContent = `Touchez le titre qui correspond à l'ISBN ${isbn}.`;
   $('assocBanner').hidden = false; tab('list'); renderList(); $('q').focus();
@@ -395,6 +619,8 @@ function startAssoc(isbn) {
 function endAssoc() { assocIsbn = null; $('assocBanner').hidden = true; renderList(); }
 $('assocCancel').onclick = endAssoc;
 $('bookList').onclick = ev => {
+  const ob = ev.target.closest('[data-own]');
+  if (ob && !assocIsbn) { ownAlready(+ob.dataset.own); return; }
   const li = ev.target.closest('li[data-id]'); if (!li || !assocIsbn) return;
   const id = +li.dataset.id, isbn = assocIsbn;
   addIsbn(isbn, id); saveIdx();
@@ -458,14 +684,21 @@ async function runPrep() {
 $('prepBtn').onclick = runPrep;
 
 /* ---------- Démarrage ---------- */
-window.addEventListener('online', () => { refreshStatus(); flushPending(); });
+window.addEventListener('online', () => { refreshStatus(); flushPending(); sync(); });
 window.addEventListener('offline', refreshStatus);
+renderSess();
+setSheetState(cfg.url ? 'Sheet configuré.' : 'Pas encore relié : vos achats sont gardés sur ce téléphone.');
 fetch('data.json').then(r => r.json()).then(data => {
-  D = data; refreshStatus(); renderHist(); renderList(); renderPrep();
-  if (!prepared()) tab('prep');
+  D = data; refreshStatus(); renderHist(); renderList(); renderMine(); renderPrep(); renderSess();
+  if (!prepared()) tab('set');
   flushPending();
+  if (cfg.url && navigator.onLine) sync().then(() => { if (!queue.length) pull(); });
 }).catch(() => { $('status').textContent = 'Impossible de charger les listes. Rechargez la page.'; });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const hadCtrl = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !stream) location.reload(); });
+}
 }
 </script>
 </body>
