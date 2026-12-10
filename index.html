@@ -216,6 +216,7 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 </main>
 
 <script src="match.js"></script>
+<script src="scripts/themes.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -239,7 +240,8 @@ let buys = load('edu.buys', []);    // [{id, ts, visite, sid, isbn, ids, titre, 
 let queue = load('edu.q', []);      // opérations à envoyer au Sheet
 let cfg = load('edu.cfg', { url: '', key: '' });
 let base = { isbn: {}, counts: {}, generated: '' }; // index livré avec l'appli (BnF + Open Library)
-let themes = {};                     // id -> [thèmes], calculés par l'Action GitHub
+let baseThemes = {};                 // id -> [thèmes], calculés par l'Action GitHub
+let themes = {};                     // thèmes effectifs : Action + résumés gardés sur ce téléphone
 let sums = load('edu.sum', {});      // résumés gardés sur ce téléphone : id -> {t, s}
 let assocIsbn = null, lastShown = null, sessForm = false;
 const saveIdx = () => { store('edu.idx', idx); store('edu.done', done); };
@@ -661,6 +663,23 @@ function fillFilters() {
   $('theme').hidden = !ts.length;
 }
 
+// Thèmes : ceux de l'Action, complétés par ceux qu'on déduit des résumés téléchargés (même méthode)
+function localThemes(e) {
+  const r = sums[e.i]; if (!r || !r.t || !window.T) return [];
+  const total = {};
+  for (const [k, n] of Object.entries(T.score(M.norm(e.t)))) total[k] = (total[k] || 0) + n * 3;
+  for (const [k, n] of Object.entries(T.score(M.norm(r.t)))) total[k] = (total[k] || 0) + n * 2;
+  return Object.entries(total).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k]) => k);
+}
+function recomputeThemes() {
+  themes = {};
+  for (const e of D) {
+    const a = [...(baseThemes[e.i] || [])];
+    for (const t of localThemes(e)) if (!a.includes(t)) a.push(t);
+    if (a.length) themes[e.i] = a.slice(0, 6);
+  }
+}
+
 /* ---------- Résumés : cherchés en ligne à la demande, puis gardés sur le téléphone ---------- */
 async function fetchSummary(e) {
   const qt = M.queryTitle(e), sn = M.surnames(e)[0];
@@ -692,7 +711,7 @@ function fillSum(el, r) {
 async function summaryFor(id) {
   if (sums[id]) return sums[id];
   if (!navigator.onLine) return null;
-  try { const r = await fetchSummary(D[id]); sums[id] = r; store('edu.sum', sums); return r; } catch { return null; }
+  try { const r = await fetchSummary(D[id]); sums[id] = r; store('edu.sum', sums); recomputeThemes(); return r; } catch { return null; }
 }
 document.addEventListener('toggle', async ev => {
   const el = ev.target;
@@ -827,7 +846,7 @@ $('sumBtn').onclick = async () => {
     renderSumInfo(gbBlocked() ? 'Google Books limite les recherches : on continue avec Open Library' : '');
     await sleep(700);
   }
-  sumOn = false; renderSumInfo();
+  sumOn = false; recomputeThemes(); fillFilters(); renderList(); renderSumInfo();
 };
 
 /* ---------- Démarrage ---------- */
@@ -836,7 +855,8 @@ window.addEventListener('offline', refreshStatus);
 renderSess();
 setSheetState(cfg.url ? 'Sheet configuré.' : 'Pas encore relié : vos achats sont gardés sur ce téléphone.');
 async function loadBase() {
-  try { const t = await (await fetch('themes.json')).json(); if (t && t.t) themes = t.t; } catch {}
+  try { const t = await (await fetch('themes.json')).json(); if (t && t.t) baseThemes = t.t; } catch {}
+  recomputeThemes();
   try {
     const j = await (await fetch('isbn-index.json')).json();
     if (j && j.isbn) base = j;
