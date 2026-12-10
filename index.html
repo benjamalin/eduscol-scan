@@ -175,7 +175,7 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 
   <section class="panel" id="p-set" hidden>
     <h2>Préparer le mode hors ligne</h2>
-    <p>Les listes Eduscol ne donnent pas d'ISBN. L'appli cherche donc, pour chaque titre, les ISBN de ses éditions françaises (Google Books et Open Library) et les garde sur ce téléphone. À faire une fois, en wifi : comptez 10 à 15 minutes, écran allumé.</p>
+    <p>Les listes Eduscol ne donnent pas d'ISBN. L'appli cherche donc, pour chaque titre, les ISBN de ses éditions françaises (Google Books et Open Library) et les garde sur ce téléphone. À faire une fois, en wifi, écran allumé : quelques minutes. Si Google Books limite les recherches, l'appli continue avec Open Library et complète plus tard.</p>
     <div class="bar"><i id="bar"></i></div>
     <p class="small" id="prepInfo"></p>
     <button class="big2" type="button" id="prepBtn">Lancer la préparation</button>
@@ -644,49 +644,86 @@ function renderPrep(extra) {
   $('bar').style.width = pct + '%';
   const found = Object.values(done).filter(x => x > 0).length;
   $('prepInfo').textContent = `${n} / ${D.length} titres traités · ${found} avec au moins un ISBN · ${nIsbn().toLocaleString('fr-FR')} ISBN en mémoire${extra ? ' · ' + extra : ''}`;
-  $('prepBtn').textContent = prepOn ? 'Mettre en pause' : n >= D.length ? 'Relancer (mise à jour complète)' : n ? 'Reprendre la préparation' : 'Lancer la préparation';
+  $('prepBtn').textContent = prepOn ? 'Mettre en pause' : n >= D.length ? (gbTodo.length ? 'Reprendre (compléments)' : 'Relancer (mise à jour complète)') : n ? 'Reprendre la préparation' : 'Lancer la préparation';
 }
-async function isbnsFor(e) {
+let gbBlockedUntil = 0;
+let gbTodo = load('edu.gbtodo', []); // titres traités sans Google Books, à compléter
+const gbBlocked = () => Date.now() < gbBlockedUntil;
+function harvest(e, items, found) {
+  for (const c of items) {
+    if (!candMatch(e, c)) continue;
+    for (const raw of c.isbns) { const i = M.toIsbn13(raw); if (i && M.isFrench(i)) found.add(i); }
+  }
+}
+async function gbIsbns(e) {
   const qt = M.queryTitle(e), sn = M.surnames(e)[0];
-  const gbUrl = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent('intitle:' + qt + (sn ? ' inauthor:' + sn : ''))}&maxResults=40&printType=books&langRestrict=fr`;
-  const olUrl = `https://openlibrary.org/search.json?title=${encodeURIComponent(qt)}${sn ? '&author=' + encodeURIComponent(sn) : ''}&fields=title,subtitle,author_name,isbn&limit=60`;
-  let gb = await Promise.allSettled([getJSON(gbUrl, 12000), getJSON(olUrl, 15000)]);
-  if (gb[0].status === 'rejected' && /429/.test(gb[0].reason)) { renderPrep('Google Books ralentit, pause 20 s'); await sleep(20000); gb[0] = (await Promise.allSettled([getJSON(gbUrl, 12000)]))[0]; }
-  const [g, o] = gb;
-  if (g.status === 'rejected' && o.status === 'rejected') throw new Error('réseau');
-  const found = new Set();
-  if (g.status === 'fulfilled') for (const it of g.value.items || []) {
-    const v = it.volumeInfo || {};
-    if (!candMatch(e, { title: v.title || '', sub: v.subtitle || '', authors: v.authors || [] })) continue;
-    for (const id of v.industryIdentifiers || []) { const i = M.toIsbn13(id.identifier); if (i && M.isFrench(i)) found.add(i); }
-  }
-  if (o.status === 'fulfilled') for (const d of o.value.docs || []) {
-    if (!candMatch(e, { title: d.title || '', sub: d.subtitle || '', authors: d.author_name || [] })) continue;
-    for (const raw of d.isbn || []) { const i = M.toIsbn13(raw); if (i && M.isFrench(i)) found.add(i); }
-  }
-  return [...found];
+  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent('intitle:' + qt + (sn ? ' inauthor:' + sn : ''))}&maxResults=40&printType=books&langRestrict=fr`;
+  const j = await getJSON(url, 8000);
+  return (j.items || []).map(it => { const v = it.volumeInfo || {}; return { title: v.title || '', sub: v.subtitle || '', authors: v.authors || [], isbns: (v.industryIdentifiers || []).map(x => x.identifier) }; });
 }
+async function olIsbns(e) {
+  const qt = M.queryTitle(e), sn = M.surnames(e)[0];
+  const url = `https://openlibrary.org/search.json?title=${encodeURIComponent(qt)}${sn ? '&author=' + encodeURIComponent(sn) : ''}&fields=title,subtitle,author_name,isbn&limit=60`;
+  const j = await getJSON(url, 10000);
+  return (j.docs || []).map(d => ({ title: d.title || '', sub: d.subtitle || '', authors: d.author_name || [], isbns: d.isbn || [] }));
+}
+// Cherche les ISBN d'un titre. Google Books est sauté s'il nous limite : le titre va dans gbTodo.
+async function isbnsFor(e) {
+  const useGb = !gbBlocked();
+  const [g, o] = await Promise.allSettled([useGb ? gbIsbns(e) : Promise.reject(new Error('skip')), olIsbns(e)]);
+  let gbDone = g.status === 'fulfilled';
+  if (useGb && !gbDone && /429|403/.test(String(g.reason))) gbBlockedUntil = Date.now() + 3 * 60000;
+  if (!gbDone && o.status === 'rejected') throw new Error('réseau');
+  const found = new Set();
+  if (gbDone) harvest(e, g.value, found);
+  if (o.status === 'fulfilled') harvest(e, o.value, found);
+  return { list: [...found], gbDone };
+}
+function saveGbTodo() { store('edu.gbtodo', gbTodo); }
 async function runPrep() {
-  if (prepOn) { prepOn = false; renderPrep(); return; }
+  if (prepOn) { prepOn = false; renderPrep('pause demandée'); return; }
   if (!navigator.onLine) { renderPrep('pas de réseau'); return; }
-  if (Object.keys(done).length >= D.length) { done = {}; }
+  if (Object.keys(done).length >= D.length && !gbTodo.length) { done = {}; }
   prepOn = true; renderPrep();
   let wl = null; try { wl = await navigator.wakeLock?.request('screen'); } catch {}
-  let fails = 0;
-  for (const e of D) {
-    if (!prepOn) break;
-    if (done[e.i] !== undefined) continue;
-    const t0 = Date.now();
+  // 1er passage : 3 titres à la fois, Google Books seulement s'il ne nous limite pas
+  const todo = D.filter(e => done[e.i] === undefined);
+  let fails = 0, pos = 0;
+  const worker = async () => {
+    while (prepOn && pos < todo.length) {
+      const e = todo[pos++];
+      try {
+        const { list, gbDone } = await isbnsFor(e);
+        list.forEach(i => addIsbn(i, e.i)); done[e.i] = list.length; fails = 0;
+        if (!gbDone && !gbTodo.includes(e.i)) gbTodo.push(e.i);
+        saveIdx(); saveGbTodo();
+      } catch { if (++fails >= 8) { prepOn = false; renderPrep('réseau perdu, préparation en pause'); } }
+      renderPrep(gbBlocked() ? 'Google Books limite les recherches : on continue avec Open Library' : ''); refreshStatus();
+      await sleep(250);
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  // 2e passage : compléter avec Google Books, doucement
+  while (prepOn && gbTodo.length) {
+    if (gbBlocked()) { renderPrep(`compléments Google Books : reprise dans ${Math.ceil((gbBlockedUntil - Date.now()) / 1000)} s`); await sleep(5000); continue; }
+    const id = gbTodo[0], e = D[id];
     try {
-      const list = await isbnsFor(e);
-      list.forEach(i => addIsbn(i, e.i)); done[e.i] = list.length; fails = 0;
-      saveIdx();
-    } catch { fails++; if (fails >= 5) { renderPrep('réseau perdu, préparation en pause'); break; } }
-    renderPrep(); refreshStatus();
-    await sleep(Math.max(0, 900 - (Date.now() - t0)));
+      const found = new Set(); harvest(e, await gbIsbns(e), found);
+      found.forEach(i => addIsbn(i, id));
+      done[id] = Object.keys(idx).filter(k => idx[k].includes(id)).length;
+      gbTodo.shift(); saveIdx(); saveGbTodo();
+      renderPrep(`compléments Google Books : ${gbTodo.length} titre${gbTodo.length > 1 ? 's' : ''} restant${gbTodo.length > 1 ? 's' : ''} (l'appli marche déjà)`);
+    } catch (err) {
+      if (/429|403/.test(String(err))) gbBlockedUntil = Date.now() + 3 * 60000;
+      else { renderPrep('réseau perdu, préparation en pause'); break; }
+    }
+    await sleep(1500);
   }
-  prepOn = false; try { wl && wl.release(); } catch {}
-  renderPrep(Object.keys(done).length >= D.length ? 'terminé, l\'appli marche hors ligne' : ''); renderList();
+  const wasOn = prepOn; prepOn = false; try { wl && wl.release(); } catch {}
+  const complete = Object.keys(done).length >= D.length;
+  renderPrep(complete && !gbTodo.length ? 'terminé, l\'appli marche hors ligne'
+    : complete ? `l'appli marche hors ligne ; ${gbTodo.length} compléments Google Books à faire plus tard (touchez Reprendre)` : wasOn ? '' : 'en pause');
+  renderList();
 }
 $('prepBtn').onclick = runPrep;
 
