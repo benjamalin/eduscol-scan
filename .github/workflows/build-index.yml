@@ -1,4 +1,4 @@
-name: Construire l'index ISBN
+name: Construire l'index ISBN et les thèmes
 
 # Interroge le catalogue de la BnF et Open Library pour les titres des listes Eduscol,
 # puis enregistre isbn-index.json, livré avec l'appli (mode hors ligne immédiat).
@@ -10,6 +10,8 @@ on:
       - data.json
       - match.js
       - scripts/build-index.mjs
+      - scripts/build-themes.mjs
+      - scripts/themes.js
       - .github/workflows/build-index.yml
   schedule:
     - cron: '23 4 1 * *' # le 1er de chaque mois, pour les nouvelles éditions
@@ -32,15 +34,17 @@ jobs:
           node-version: 20
       - name: Construire l'index
         run: node scripts/build-index.mjs
+      - name: Calculer les thèmes
+        run: node scripts/build-themes.mjs
       - name: Enregistrer le résultat
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add isbn-index.json
+          git add isbn-index.json themes.json
           if git diff --cached --quiet; then
             echo "Index inchangé."
           else
-            git commit -m "Index ISBN mis à jour (BnF + Open Library)"
+            git commit -m "Index ISBN et thèmes mis à jour"
             git pull --rebase origin main
             git push origin HEAD:main
           fi

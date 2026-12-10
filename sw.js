@@ -1,11 +1,11 @@
 // Service worker : garde l'application en cache pour fonctionner sans réseau.
-const CACHE = 'eduscol-scan-v5';
+const CACHE = 'eduscol-scan-v6';
 const FILES = ['./', './index.html', './data.json', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './match.js', './sheet-script.gs', './zxing.min.js'];
 
 self.addEventListener('install', e => {
   // l'index ISBN est facultatif : son absence ne doit pas empêcher l'installation
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES).then(() => c.add('./isbn-index.json').catch(() => {}))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES).then(() => Promise.all(['./isbn-index.json', './themes.json'].map(f => c.add(f).catch(() => {}))))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
