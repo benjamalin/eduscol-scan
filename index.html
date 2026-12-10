@@ -141,6 +141,7 @@ nav.tabs button[aria-selected=true]{background:var(--green);color:#fff;border-co
 .field input{width:100%;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px}
 ol.steps{padding-left:20px;margin:6px 0}ol.steps li{margin-bottom:6px}
 pre{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:12px;max-height:260px}
+.note{margin:10px 0 0;padding:10px 12px;border-radius:12px;background:var(--have);font-weight:600;line-height:1.35}.note:empty{display:none}
 hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 </style>
 <main class="wrap">
@@ -182,7 +183,6 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 
     <hr>
     <h2>Sauvegarde dans Google Sheets</h2>
-    <p class="small" id="sheetState"></p>
     <ol class="steps">
       <li>Sur Google Drive, créez un Google Sheet vide (par exemple « Mes livres Eduscol »).</li>
       <li>Dans ce Sheet : <b>Extensions › Apps Script</b>. Effacez le contenu, collez le code (bouton ci-dessous) et remplacez <code>changez-moi</code> par une clé de votre choix.</li>
@@ -194,6 +194,7 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
     <label class="field"><span>URL de l'application Web</span><input id="cfgUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"></label>
     <label class="field"><span>Clé</span><input id="cfgKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
     <button class="big2" type="button" id="cfgSave">Enregistrer et tester</button>
+    <p class="note" id="sheetState" role="status"></p>
     <div class="row"><button type="button" id="pullBtn">Récupérer depuis le Sheet</button></div>
     <p class="small">Le Sheet est la sauvegarde : sur un autre téléphone, saisissez la même URL et la même clé, puis « Récupérer ». Hors ligne, les achats attendent sur le téléphone et partent au retour du réseau.</p>
     <p class="small">Sources : listes de référence Eduscol 2018, cycle 2 et cycle 3 (CM1-CM2).</p>
@@ -345,17 +346,23 @@ async function pull() {
     return true;
   } catch { setSheetState('Impossible de joindre le Sheet. Vérifiez l\'URL et que le déploiement est accessible à « Tout le monde ».'); return false; }
 }
-function setSheetState(t) { $('sheetState').textContent = t; }
+function setSheetState(t) { const el = $('sheetState'); el.textContent = t; if (!$('p-set').hidden) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
 $('cfgUrl').value = cfg.url; $('cfgKey').value = cfg.key;
 $('cfgSave').onclick = async () => {
+  const btn = $('cfgSave'); btn.disabled = true; btn.textContent = 'Test en cours…';
+  try { await saveCfg(); } finally { btn.disabled = false; btn.textContent = 'Enregistrer et tester'; }
+};
+async function saveCfg() {
   const url = $('cfgUrl').value.trim(), key = $('cfgKey').value.trim();
-  if (url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { setSheetState('L\'URL doit commencer par https://script.google.com/'); return; }
+  if (url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { setSheetState('Cette adresse ne va pas : l\'URL doit commencer par https://script.google.com/macros/s/ et finir par /exec.'); return; }
+  if (url && !/\/exec$/.test(url)) { setSheetState('Cette adresse ne va pas : copiez l\'« URL de l\'application Web », celle qui finit par /exec (pas l\'adresse de l\'éditeur).'); return; }
+  if (url && !key) { setSheetState('Indiquez la clé, la même que dans le script.'); return; }
   cfg = { url, key }; store('edu.cfg', cfg);
   if (!url) { setSheetState('Sauvegarde Google Sheets désactivée.'); refreshStatus(); return; }
   setSheetState('Test en cours…');
   // les achats faits avant la liaison sont dans la file d'envoi : ils partent maintenant
   if (await pull()) await sync();
-};
+}
 $('pullBtn').onclick = () => { setSheetState('Récupération…'); pull(); };
 async function scriptCode() { const r = await fetch('sheet-script.gs'); return r.text(); }
 $('copyCode').onclick = async () => {

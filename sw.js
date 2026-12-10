@@ -1,5 +1,5 @@
 // Service worker : garde l'application en cache pour fonctionner sans réseau.
-const CACHE = 'eduscol-scan-v2';
+const CACHE = 'eduscol-scan-v3';
 const FILES = ['./', './index.html', './data.json', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './match.js', './sheet-script.gs', './zxing.min.js'];
 
