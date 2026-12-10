@@ -18,6 +18,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#f4f7f5,#0d1914);--card:light-dark(#fff,#152821);--ink:light-dark(#10241c,#e6f0eb);--mute:light-dark(#52685e,#9db3a8);--line:light-dark(#d5e0da,#26413a);--green:#174a3a;--green2:light-dark(#1f6b52,#5fc39a);--sun:#ffd23f;--warn:light-dark(#9a5b00,#ffb44d);--bad:light-dark(#6b7a73,#8fa29a);--have:light-dark(#fff3cc,#3a3214)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 16px}
@@ -121,7 +122,8 @@ nav.tabs button[aria-selected=true]{background:var(--green);color:#fff;border-co
 .empty{color:var(--mute);text-align:center;padding:24px 8px}
 .filters{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
 .filters input,.filters select{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px}
-.filters input{flex:1 1 180px}
+.filters input{flex:1 1 100%}
+.filters select,.filters button{flex:1 1 40%}
 .banner{background:var(--sun);color:#1d1600;border-radius:12px;padding:10px 12px;margin-bottom:10px;display:flex;gap:8px;align-items:center}
 .banner span{flex:1}
 .banner button{background:#fff;border:0}
@@ -142,6 +144,9 @@ nav.tabs button[aria-selected=true]{background:var(--green);color:#fff;border-co
 ol.steps{padding-left:20px;margin:6px 0}ol.steps li{margin-bottom:6px}
 pre{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:12px;max-height:260px}
 .note{margin:10px 0 0;padding:10px 12px;border-radius:12px;background:var(--have);font-weight:600;line-height:1.35}.note:empty{display:none}
+details.sum{margin-top:6px}details.sum summary{cursor:pointer;color:var(--green2);font-size:14px;font-weight:600;min-height:32px;display:flex;align-items:center}
+details.sum p{margin:4px 0 0;font-size:15px;line-height:1.45}details.sum .src{display:block;font-size:12px;color:var(--mute);margin-top:4px}
+.th{display:inline-block;font-size:12px;padding:0 7px;border-radius:99px;border:1px solid var(--line);color:var(--mute);margin:4px 4px 0 0;white-space:nowrap}
 hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 </style>
 <main class="wrap">
@@ -168,6 +173,10 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
       <input id="q" type="search" placeholder="Titre ou auteur" aria-label="Rechercher">
       <select id="cyc" aria-label="Cycle"><option value="">Tous cycles</option><option value="2">Cycle 2</option><option value="3">Cycle 3</option></select>
       <select id="own" aria-label="Possession"><option value="">Tous</option><option value="need">Pas encore à moi</option><option value="have">Déjà à moi</option></select>
+      <select id="niv" aria-label="Niveau"><option value="">Tous niveaux</option><option value="1">Niveau 1</option><option value="2">Niveau 2</option><option value="3">Niveau 3</option></select>
+      <select id="genre" aria-label="Genre"><option value="">Tous genres</option></select>
+      <select id="theme" aria-label="Thème"><option value="">Tous thèmes</option></select>
+      <button type="button" id="resetF">Effacer les filtres</button>
     </div>
     <p class="small" id="listCount"></p>
     <ul class="list" id="bookList"></ul>
@@ -180,6 +189,10 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
     <div class="bar"><i id="bar"></i></div>
     <p class="small" id="prepInfo"></p>
     <button class="big2" type="button" id="prepBtn">Lancer la préparation</button>
+    <h2 style="margin-top:24px">Résumés hors ligne</h2>
+    <p class="small">Les résumés viennent de Google Books ou d'Open Library. Ils s'affichent en touchant « Résumé » et restent ensuite sur le téléphone. Pour les avoir tous en bouquinerie sans réseau, téléchargez-les une fois en wifi.</p>
+    <p class="small" id="sumInfo"></p>
+    <button class="big2" type="button" id="sumBtn">Télécharger tous les résumés</button>
     <p class="small">Si un livre de la liste n'est pas reconnu en rayon, touchez « C'est pourtant un titre de la liste… » sur la fiche du scan, puis le bon titre : son ISBN sera retenu.</p>
 
     <hr>
@@ -226,6 +239,8 @@ let buys = load('edu.buys', []);    // [{id, ts, visite, sid, isbn, ids, titre, 
 let queue = load('edu.q', []);      // opérations à envoyer au Sheet
 let cfg = load('edu.cfg', { url: '', key: '' });
 let base = { isbn: {}, counts: {}, generated: '' }; // index livré avec l'appli (BnF + Open Library)
+let themes = {};                     // id -> [thèmes], calculés par l'Action GitHub
+let sums = load('edu.sum', {});      // résumés gardés sur ce téléphone : id -> {t, s}
 let assocIsbn = null, lastShown = null, sessForm = false;
 const saveIdx = () => { store('edu.idx', idx); store('edu.done', done); };
 const saveBuys = () => { store('edu.buys', buys); store('edu.q', queue); };
@@ -246,10 +261,17 @@ function addIsbn(isbn, id) {
   if (!a.includes(id)) a.push(id);
 }
 const label = e => `Cycle ${e.c} · ${e.k} · niveau ${e.n}`;
+function levels(e) { // « 1-3 » -> {1,2,3} ; « 2 3 » -> {2,3}
+  const d = (String(e.n).match(/\d/g) || []).map(Number); const out = new Set(d);
+  if (/-/.test(e.n) && d.length === 2) for (let i = d[0]; i <= d[1]; i++) out.add(i);
+  return out;
+}
+const themeTags = e => (themes[e.i] || []).map(t => `<span class="th">${esc(t)}</span>`).join('');
+const sumBox = e => `<details class="sum" data-sum="${e.i}"><summary>Résumé</summary><p>${sums[e.i] ? '' : 'Chargement…'}</p></details>`;
 const tagTxt = e => e.g === 'P' ? 'Patrimoine' : e.g === 'C' ? 'Classique' : '';
 function bookHtml(e) {
   return `<div class="book"><b>${esc(e.t)}</b><div class="meta">${esc(e.a || 'Auteur anonyme')} · ${esc(e.e)}</div>
-    <span class="tag">Cycle ${e.c}</span><span class="tag">${esc(e.k)}</span><span class="tag">Niveau ${esc(e.n)}</span>${e.g ? `<span class="tag">${tagTxt(e)}</span>` : ''}</div>`;
+    <span class="tag">Cycle ${e.c}</span><span class="tag">${esc(e.k)}</span><span class="tag">Niveau ${esc(e.n)}</span>${e.g ? `<span class="tag">${tagTxt(e)}</span>` : ''}<div>${themeTags(e)}</div>${sumBox(e)}</div>`;
 }
 
 /* ---------- Visites et achats ---------- */
@@ -605,10 +627,13 @@ $('mineList').onclick = ev => {
 /* ---------- Listes ---------- */
 function renderList() {
   if (!D.length) return;
-  const q = M.norm($('q').value), c = $('cyc').value, own = $('own').value;
+  const q = M.norm($('q').value), c = $('cyc').value, own = $('own').value, niv = $('niv').value, gen = $('genre').value, th = $('theme').value;
   const words = q ? q.split(' ') : [];
   const rows = D.filter(e => {
     if (c && String(e.c) !== c) return false;
+    if (niv && !levels(e).has(+niv)) return false;
+    if (gen && genreOf(e) !== gen) return false;
+    if (th && !(themes[e.i] || []).includes(th)) return false;
     const mine = !!ownedByEntry(e.i);
     if (own === 'have' && !mine) return false;
     if (own === 'need' && mine) return false;
@@ -620,10 +645,60 @@ function renderList() {
     const action = assocIsbn ? '' : mine ? '<span class="small ok">À moi ✓</span>' : `<button type="button" data-own="${e.i}">Je l'ai déjà</button>`;
     return `<li class="li-row ${assocIsbn ? 'pick' : ''} ${mine ? 'mine' : ''}" data-id="${e.i}"><div>
       <div class="t">${esc(e.t)}</div><div class="meta">${esc(e.a || 'Anonyme')} · ${esc(e.e)}</div>
-      <div class="meta">${esc(label(e))}${e.g ? ' · ' + tagTxt(e) : ''}${isbnCount(e.i) > 0 ? ` · <span class="ok">${isbnCount(e.i)} ISBN</span>` : (done[e.i] === 0 || base.counts[e.i] === 0) ? ' · aucun ISBN trouvé' : ''}</div></div>${action}</li>`;
+      <div class="meta">${esc(label(e))}${e.g ? ' · ' + tagTxt(e) : ''}${isbnCount(e.i) > 0 ? ` · <span class="ok">${isbnCount(e.i)} ISBN</span>` : (done[e.i] === 0 || base.counts[e.i] === 0) ? ' · aucun ISBN trouvé' : ''}</div><div>${themeTags(e)}</div>${assocIsbn ? '' : sumBox(e)}</div>${action}</li>`;
   }).join('') || '<li class="empty">Aucun titre ne correspond.</li>';
 }
-$('q').oninput = renderList; $('cyc').onchange = renderList; $('own').onchange = renderList;
+$('q').oninput = renderList; ['cyc', 'own', 'niv', 'genre', 'theme'].forEach(id => $(id).onchange = renderList);
+$('resetF').onclick = () => { ['q', 'cyc', 'own', 'niv', 'genre', 'theme'].forEach(id => $(id).value = ''); renderList(); };
+// genre : « Albums tout en images » rangé avec les albums, « Comptines… » avec la poésie
+const genreOf = e => /^Albums/.test(e.k) ? 'Albums' : /^Comptines/.test(e.k) ? 'Poésie et jeux de langue' : e.k === 'Poésie' ? 'Poésie et jeux de langue' : e.k;
+function fillFilters() {
+  const g = [...new Set(D.map(genreOf))];
+  $('genre').innerHTML = '<option value="">Tous genres</option>' + g.map(x => `<option>${esc(x)}</option>`).join('');
+  const cnt = {}; Object.values(themes).forEach(a => a.forEach(t => cnt[t] = (cnt[t] || 0) + 1));
+  const ts = Object.keys(cnt).sort((a, b) => a.localeCompare(b, 'fr'));
+  $('theme').innerHTML = '<option value="">Tous thèmes</option>' + ts.map(t => `<option value="${esc(t)}">${esc(t)} (${cnt[t]})</option>`).join('');
+  $('theme').hidden = !ts.length;
+}
+
+/* ---------- Résumés : cherchés en ligne à la demande, puis gardés sur le téléphone ---------- */
+async function fetchSummary(e) {
+  const qt = M.queryTitle(e), sn = M.surnames(e)[0];
+  if (!gbBlocked()) {
+    try {
+      const j = await getJSON(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent('intitle:' + qt + (sn ? ' inauthor:' + sn : ''))}&maxResults=15&printType=books&langRestrict=fr`, 8000);
+      for (const it of j.items || []) {
+        const v = it.volumeInfo || {};
+        if (v.description && candMatch(e, { title: v.title || '', sub: v.subtitle || '', authors: v.authors || [] }))
+          return { t: v.description.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), s: 'Google Books' };
+      }
+    } catch (err) { if (/429|403/.test(String(err))) gbBlockedUntil = Date.now() + 3 * 60000; }
+  }
+  const j = await getJSON(`https://openlibrary.org/search.json?title=${encodeURIComponent(qt)}${sn ? '&author=' + encodeURIComponent(sn) : ''}&fields=key,title,author_name&limit=10`, 10000);
+  for (const d of (j.docs || []).filter(d => M.matches(e, d.title || '', d.author_name || [])).slice(0, 3)) {
+    const w = await getJSON(`https://openlibrary.org${d.key}.json`, 10000).catch(() => null);
+    const t = w && (typeof w.description === 'string' ? w.description : w.description && w.description.value);
+    if (t) return { t: t.trim(), s: 'Open Library' };
+  }
+  return { t: '', s: '' };
+}
+function fillSum(el, r) {
+  const p = el.querySelector('p');
+  if (!r) { p.textContent = 'Résumé disponible avec du réseau : rouvrez quand vous serez connecté.'; return; }
+  if (!r.t) { p.textContent = 'Pas de résumé trouvé pour ce titre.'; return; }
+  p.textContent = r.t.length > 900 ? r.t.slice(0, 900).replace(/\s\S*$/, '') + '…' : r.t;
+  const src = document.createElement('span'); src.className = 'src'; src.textContent = 'Source : ' + r.s; p.appendChild(src);
+}
+async function summaryFor(id) {
+  if (sums[id]) return sums[id];
+  if (!navigator.onLine) return null;
+  try { const r = await fetchSummary(D[id]); sums[id] = r; store('edu.sum', sums); return r; } catch { return null; }
+}
+document.addEventListener('toggle', async ev => {
+  const el = ev.target;
+  if (!(el instanceof HTMLDetailsElement) || !el.open || !el.dataset.sum) return;
+  fillSum(el, await summaryFor(+el.dataset.sum));
+}, true);
 function startAssoc(isbn) {
   assocIsbn = isbn; $('assocText').textContent = `Touchez le titre qui correspond à l'ISBN ${isbn}.`;
   $('assocBanner').hidden = false; tab('list'); renderList(); $('q').focus();
@@ -732,12 +807,36 @@ async function runPrep() {
 }
 $('prepBtn').onclick = runPrep;
 
+/* ---------- Téléchargement de tous les résumés ---------- */
+let sumOn = false;
+function renderSumInfo(extra) {
+  const n = Object.keys(sums).length, found = Object.values(sums).filter(x => x.t).length;
+  $('sumInfo').textContent = `${n} / ${D.length} titres consultés · ${found} résumés sur le téléphone${extra ? ' · ' + extra : ''}`;
+  $('sumBtn').textContent = sumOn ? 'Mettre en pause' : n >= D.length ? 'Tous les résumés sont téléchargés' : n ? 'Reprendre le téléchargement' : 'Télécharger tous les résumés';
+}
+$('sumBtn').onclick = async () => {
+  if (sumOn) { sumOn = false; renderSumInfo('en pause'); return; }
+  if (!navigator.onLine) { renderSumInfo('pas de réseau'); return; }
+  sumOn = true; renderSumInfo();
+  let fails = 0;
+  for (const e of D) {
+    if (!sumOn) break;
+    if (sums[e.i]) continue;
+    try { sums[e.i] = await fetchSummary(e); store('edu.sum', sums); fails = 0; }
+    catch { if (++fails >= 6) { renderSumInfo('réseau perdu, en pause'); break; } }
+    renderSumInfo(gbBlocked() ? 'Google Books limite les recherches : on continue avec Open Library' : '');
+    await sleep(700);
+  }
+  sumOn = false; renderSumInfo();
+};
+
 /* ---------- Démarrage ---------- */
 window.addEventListener('online', () => { refreshStatus(); flushPending(); sync(); });
 window.addEventListener('offline', refreshStatus);
 renderSess();
 setSheetState(cfg.url ? 'Sheet configuré.' : 'Pas encore relié : vos achats sont gardés sur ce téléphone.');
 async function loadBase() {
+  try { const t = await (await fetch('themes.json')).json(); if (t && t.t) themes = t.t; } catch {}
   try {
     const j = await (await fetch('isbn-index.json')).json();
     if (j && j.isbn) base = j;
@@ -748,7 +847,7 @@ async function loadBase() {
   }
 }
 fetch('data.json').then(r => r.json()).then(async data => {
-  D = data; await loadBase(); refreshStatus(); renderHist(); renderList(); renderMine(); renderPrep(); renderSess();
+  D = data; await loadBase(); fillFilters(); renderSumInfo(); refreshStatus(); renderHist(); renderList(); renderMine(); renderPrep(); renderSess();
   if (!prepared()) tab('set');
   flushPending();
   if (cfg.url && navigator.onLine) sync().then(() => { if (!queue.length) pull(); });
