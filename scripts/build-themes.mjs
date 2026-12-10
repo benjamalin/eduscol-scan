@@ -17,15 +17,17 @@ const ONLY = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
 const UA = 'eduscol-scan (https://github.com/benjamalin/eduscol-scan)';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+let gbPauseUntil = 0; // Google Books nous limite : on le saute quelques minutes, sans attendre
 async function getJSON(url) {
-  for (let k = 0; k < 5; k++) {
+  for (let k = 0; k < 3; k++) {
     try {
-      const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(20000) });
+      const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
       if (r.ok) return await r.json();
       if (r.status === 404) return null;
-      if (r.status !== 429 && r.status < 500) throw new Error('HTTP ' + r.status);
-      await sleep(r.status === 429 ? 30000 * (k + 1) : 3000);
-    } catch (e) { if (k === 4) throw e; await sleep(3000); }
+      if (r.status === 429 || r.status === 403) { if (url.startsWith(GB)) gbPauseUntil = Date.now() + 5 * 60000; throw new Error('HTTP ' + r.status); }
+      if (r.status < 500) throw new Error('HTTP ' + r.status);
+    } catch (e) { if (k === 2 || /HTTP 4/.test(e.message)) throw e; }
+    await sleep(2000);
   }
   throw new Error('échec');
 }
@@ -35,7 +37,7 @@ const strip = s => String(s || '').replace(/<[^>]+>/g, ' ');
 async function texts(e) {
   const qt = M.queryTitle(e), sn = M.surnames(e)[0];
   const out = { desc: [], subj: [] };
-  const gb = await getJSON(`${GB}/volumes?q=${encodeURIComponent('intitle:' + qt + (sn ? ' inauthor:' + sn : ''))}&maxResults=15&printType=books&langRestrict=fr`).catch(() => null);
+  const gb = Date.now() < gbPauseUntil ? null : await getJSON(`${GB}/volumes?q=${encodeURIComponent('intitle:' + qt + (sn ? ' inauthor:' + sn : ''))}&maxResults=15&printType=books&langRestrict=fr`).catch(() => null);
   for (const it of gb?.items || []) {
     const v = it.volumeInfo || {};
     if (!match(e, v.title, v.authors) && !match(e, `${v.title} ${v.subtitle || ''}`, v.authors)) continue;
@@ -72,7 +74,7 @@ async function main() {
     if (t.desc.length || t.subj.length) withText++;
     out[e.i] = themesOf(e, t);
     console.log(`${String(++n).padStart(3)}/${todo.length}  ${out[e.i].join(', ') || '—'}  ·  ${e.t}`);
-    await sleep(1100);
+    await sleep(600);
   }
   const tagged = Object.values(out).filter(x => x.length).length;
   console.log(`\nTitres avec un texte : ${withText}/${todo.length} · avec au moins un thème : ${tagged} · échecs : ${fails}`);
