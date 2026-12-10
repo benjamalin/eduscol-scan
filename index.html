@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Bouquinerie Eduscol</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#174a3a">
+<meta name="description" content="Scanner les codes-barres en bouquinerie pour repérer les livres des listes de référence Eduscol, cycles 2 et 3, même sans réseau.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* VOICE: outil de poche, direct, lisible d'un coup d'œil entre deux rayonnages.
+   IDEA: le tampon du bibliothécaire posé sur la fiche du livre.
+   PICTURE: le viseur caméra, puis un grand tampon jaune « Dans la liste ».
+   COLOUR and TYPE: toile de reliure verte, papier blanc, tampon jaune ; police système.
+   LAYOUT: une colonne pour le téléphone, viseur en haut, résultat dessous, onglets en bas. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f7f5,#0d1914);--card:light-dark(#fff,#152821);--ink:light-dark(#10241c,#e6f0eb);--mute:light-dark(#52685e,#9db3a8);--line:light-dark(#d5e0da,#26413a);--green:#174a3a;--green2:light-dark(#1f6b52,#5fc39a);--sun:#ffd23f;--warn:light-dark(#9a5b00,#ffb44d);--bad:light-dark(#6b7a73,#8fa29a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 16px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--green);color:#fff;padding:14px 0 18px}
+header h1{margin:0;font-size:24px;line-height:1.1;letter-spacing:-.01em}
+header p{margin:4px 0 0;font-size:14px;color:#cfe5da}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;background:#0e3326;font-size:13px;margin-left:4px}
+.pill.on{background:#2f7d5f}
+</style>
+<header><div class="wrap">
+  <h1>Bouquinerie Eduscol</h1>
+  <p id="status">Chargement des listes…</p>
+</div></header>
+
+<style>
+.scan{background:var(--green);padding-bottom:16px}
+.viewer{position:relative;aspect-ratio:4/3;background:#06120d;border-radius:16px;overflow:hidden}
+.viewer video{width:100%;height:100%;object-fit:cover;display:block}
+.viewer .aim{position:absolute;left:12%;right:12%;top:38%;bottom:38%;border:3px solid var(--sun);border-radius:10px;box-shadow:0 0 0 999px rgba(0,0,0,.25);pointer-events:none}
+.viewer .idle{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#cfe5da;padding:20px;font-size:15px}
+.viewer .idle svg{width:120px;height:auto;margin:0 auto 10px;display:block}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.big{flex:1 1 200px;background:var(--sun);color:#1d1600;border:0;font-weight:700;font-size:18px;min-height:56px}
+.ghost{background:transparent;color:#fff;border-color:#4d7d6b}
+form.manual{display:flex;gap:8px;margin-top:10px}
+form.manual input{flex:1;min-height:44px;border-radius:12px;border:1px solid #4d7d6b;background:#0e3326;color:#fff;padding:0 12px;font-size:16px}
+form.manual input::placeholder{color:#9fbfb1}
+</style>
+<section class="scan"><div class="wrap">
+  <div class="viewer" id="viewer">
+    <video id="video" playsinline muted hidden></video>
+    <div class="aim" id="aim" hidden></div>
+    <div class="idle" id="idle">
+      <div>
+        <svg viewBox="0 0 120 60" aria-hidden="true"><g fill="#cfe5da"><rect x="4" y="6" width="4" height="40"/><rect x="11" y="6" width="2" height="40"/><rect x="16" y="6" width="6" height="40"/><rect x="25" y="6" width="2" height="40"/><rect x="30" y="6" width="4" height="40"/><rect x="37" y="6" width="2" height="40"/><rect x="42" y="6" width="6" height="40"/><rect x="51" y="6" width="2" height="40"/><rect x="56" y="6" width="4" height="40"/><rect x="63" y="6" width="2" height="40"/><rect x="68" y="6" width="6" height="40"/><rect x="77" y="6" width="4" height="40"/><rect x="84" y="6" width="2" height="40"/><rect x="89" y="6" width="6" height="40"/><rect x="98" y="6" width="2" height="40"/><rect x="103" y="6" width="4" height="40"/><rect x="110" y="6" width="4" height="40"/></g><rect x="0" y="24" width="120" height="3" fill="#ffd23f"/></svg>
+        Visez le code-barres au dos du livre.<br>Le scan continue tant que la caméra est ouverte.
+      </div>
+    </div>
+  </div>
+  <div class="row">
+    <button class="big" id="scanBtn" type="button">Scanner</button>
+    <button class="ghost" id="torchBtn" type="button" hidden>Lampe</button>
+  </div>
+  <form class="manual" id="manual" autocomplete="off">
+    <input id="isbnIn" inputmode="numeric" placeholder="Ou tapez l'ISBN (10 ou 13 chiffres)" aria-label="ISBN">
+    <button class="ghost" type="submit">OK</button>
+  </form>
+</div></section>
+
+<style>
+#result{margin:16px auto 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;position:relative;overflow:hidden}
+.card.found{border:2px solid var(--green2)}
+.stamp{display:inline-flex;align-items:center;gap:8px;background:var(--sun);color:#1d1600;font-weight:800;font-size:20px;padding:6px 14px 6px 8px;border-radius:10px;transform:rotate(-2deg);animation:pop .25s ease-out}
+.stamp svg{width:28px;height:28px}
+@keyframes pop{from{transform:rotate(-2deg) scale(1.4);opacity:0}}
+.verdict{font-weight:700;font-size:19px}
+.verdict.no{color:var(--bad)}.verdict.maybe{color:var(--warn)}
+.isbn{margin-top:8px;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.book{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.book:first-of-type{border-top:0}
+.book b{display:block;font-size:18px;line-height:1.25}
+.meta{font-size:14px;color:var(--mute)}
+.tag{display:inline-block;font-size:13px;padding:0 8px;border-radius:99px;background:light-dark(#e3f1ea,#1f3c31);color:var(--green2);margin:4px 4px 0 0;white-space:nowrap}
+.seen{margin-top:6px;font-size:14px}
+.card .row button{flex:1 1 auto}
+</style>
+<div class="wrap"><div id="result" aria-live="polite"></div></div>
+
+<style>
+nav.tabs{display:flex;gap:6px;margin:20px 0 10px;overflow-x:auto}
+nav.tabs button{flex:1 0 auto;border-radius:99px}
+nav.tabs button[aria-selected=true]{background:var(--green);color:#fff;border-color:var(--green)}
+.panel{padding-bottom:40px}
+.list{list-style:none;margin:0;padding:0}
+.list li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.list li.pick{cursor:pointer}
+.list li.pick:hover{border-color:var(--green2)}
+.list .t{font-weight:650;line-height:1.3}
+.empty{color:var(--mute);text-align:center;padding:24px 8px}
+.filters{display:flex;gap:8px;margin-bottom:10px}
+.filters input,.filters select{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px}
+.filters input{flex:1}
+.banner{background:var(--sun);color:#1d1600;border-radius:12px;padding:10px 12px;margin-bottom:10px;display:flex;gap:8px;align-items:center}
+.banner span{flex:1}
+.banner button{background:#fff;border:0}
+.bar{height:14px;background:var(--line);border-radius:99px;overflow:hidden;margin:12px 0 6px}
+.bar i{display:block;height:100%;width:0;background:var(--green2);transition:width .3s}
+.big2{background:var(--green);color:#fff;border:0;font-weight:700;width:100%;min-height:52px;margin-top:8px}
+.small{font-size:14px;color:var(--mute)}
+.panel h2{font-size:20px;margin:6px 0 8px}
+.ok{color:var(--green2)}
+</style>
+<main class="wrap">
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tab-hist" aria-selected="true">Mes scans</button>
+    <button role="tab" id="tab-list" aria-selected="false">Les listes</button>
+    <button role="tab" id="tab-prep" aria-selected="false">Hors ligne</button>
+  </nav>
+
+  <section class="panel" id="p-hist">
+    <div class="filters"><select id="histFilter" aria-label="Filtrer"><option value="found">Trouvés dans les listes</option><option value="all">Tous les scans</option></select><button type="button" id="clearHist">Effacer</button></div>
+    <ul class="list" id="histList"></ul>
+  </section>
+
+  <section class="panel" id="p-list" hidden>
+    <div class="banner" id="assocBanner" hidden><span id="assocText"></span><button type="button" id="assocCancel">Annuler</button></div>
+    <div class="filters">
+      <input id="q" type="search" placeholder="Titre ou auteur" aria-label="Rechercher">
+      <select id="cyc" aria-label="Cycle"><option value="">Tous</option><option value="2">Cycle 2</option><option value="3">Cycle 3</option></select>
+    </div>
+    <p class="small" id="listCount"></p>
+    <ul class="list" id="bookList"></ul>
+  </section>
+
+  <section class="panel" id="p-prep" hidden>
+    <h2>Préparer le mode hors ligne</h2>
+    <p>Les listes Eduscol ne donnent pas d'ISBN. L'appli cherche donc, pour chaque titre, les ISBN de ses éditions françaises (Google Books et Open Library) et les garde sur ce téléphone. À faire une fois, en wifi : comptez 10 à 15 minutes, écran allumé.</p>
+    <div class="bar"><i id="bar"></i></div>
+    <p class="small" id="prepInfo"></p>
+    <button class="big2" type="button" id="prepBtn">Lancer la préparation</button>
+    <p class="small">Si un livre de la liste n'est pas reconnu en rayon, ouvrez « Les listes » depuis la fiche du scan et touchez le bon titre : son ISBN sera retenu. Un scan inconnu fait hors ligne est revérifié automatiquement au retour du réseau.</p>
+    <p class="small">Sources : listes de référence Eduscol 2018, cycle 2 et cycle 3 (CM1-CM2).</p>
+  </section>
+</main>
+
+<script src="match.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
+const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+let D = [];
+let idx = load('edu.idx', {});      // isbn13 -> [id]
+let done = load('edu.done', {});    // id -> nombre d'ISBN trouvés
+let hist = load('edu.hist', []);    // [{isbn, ts, ids, title, state}]
+let pend = load('edu.pend', []);    // ISBN à revérifier en ligne
+let assocIsbn = null, lastShown = null;
+const saveIdx = () => { store('edu.idx', idx); store('edu.done', done); };
+
+const nIsbn = () => Object.keys(idx).length;
+const prepared = () => D.length && Object.keys(done).length >= D.length * 0.9;
+function refreshStatus() {
+  const on = navigator.onLine;
+  $('status').innerHTML = `${D.length} titres · ${nIsbn().toLocaleString('fr-FR')} ISBN en mémoire<span class="pill ${on ? 'on' : ''}">${on ? 'en ligne' : 'hors ligne'}</span>`;
+}
+function addIsbn(isbn, id) {
+  const a = idx[isbn] || (idx[isbn] = []);
+  if (!a.includes(id)) a.push(id);
+}
+const label = e => `Cycle ${e.c} · ${e.k} · niveau ${e.n}`;
+const tagTxt = e => e.g === 'P' ? 'Patrimoine' : e.g === 'C' ? 'Classique' : '';
+function bookHtml(e) {
+  return `<div class="book"><b>${esc(e.t)}</b><div class="meta">${esc(e.a || 'Auteur anonyme')} · ${esc(e.e)}</div>
+    <span class="tag">Cycle ${e.c}</span><span class="tag">${esc(e.k)}</span><span class="tag">Niveau ${esc(e.n)}</span>${e.g ? `<span class="tag">${tagTxt(e)}</span>` : ''}</div>`;
+}
+
+/* ---------- Recherche en ligne d'un ISBN ---------- */
+async function getJSON(url, ms = 9000) {
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms);
+  try { const r = await fetch(url, { signal: ac.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+async function describeIsbn(isbn) {
+  const out = [];
+  const [gb, ol] = await Promise.allSettled([
+    getJSON(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`),
+    getJSON(`https://openlibrary.org/search.json?isbn=${isbn}&fields=title,subtitle,author_name`)
+  ]);
+  if (gb.status === 'fulfilled') for (const it of gb.value.items || []) { const v = it.volumeInfo || {}; if (v.title) out.push({ title: v.title, sub: v.subtitle || '', authors: v.authors || [] }); }
+  if (ol.status === 'fulfilled') for (const d of ol.value.docs || []) if (d.title) out.push({ title: d.title, sub: d.subtitle || '', authors: d.author_name || [] });
+  if (gb.status === 'rejected' && ol.status === 'rejected') throw new Error('réseau');
+  return out;
+}
+const candMatch = (e, c) => M.matches(e, c.title, c.authors) || (c.sub && M.matches(e, c.title + ' ' + c.sub, c.authors));
+
+/* ---------- Traitement d'un ISBN scanné ---------- */
+function pushHist(h) {
+  hist = hist.filter(x => x.isbn !== h.isbn); hist.unshift(h); hist = hist.slice(0, 300);
+  store('edu.hist', hist); renderHist();
+}
+function show(h) {
+  lastShown = h;
+  const ents = (h.ids || []).map(i => D[i]).filter(Boolean);
+  const isbnLine = `<div class="isbn">ISBN ${h.isbn}${h.title ? ' · ' + esc(h.title) : ''}</div>`;
+  let html;
+  if (ents.length) {
+    html = `<div class="card found"><span class="stamp"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#174a3a"/><path d="M6.5 12.5l3.5 3.5 7.5-8" stroke="#ffd23f" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Dans la liste</span>${isbnLine}${ents.map(bookHtml).join('')}</div>`;
+  } else if (h.state === 'checking') {
+    html = `<div class="card"><div class="verdict maybe">Recherche en ligne…</div>${isbnLine}</div>`;
+  } else {
+    const msg = h.state === 'unknown'
+      ? (prepared() ? 'Pas dans l\'index : probablement hors liste' : 'Index hors ligne pas encore préparé')
+      : 'Pas dans les listes';
+    const why = h.state === 'unknown' ? '<p class="small">Il sera revérifié automatiquement quand le réseau reviendra.</p>' : '';
+    html = `<div class="card"><div class="verdict ${h.state === 'unknown' ? 'maybe' : 'no'}">${msg}</div>${isbnLine}${why}
+      <div class="row"><button type="button" id="assocBtn">C'est pourtant un titre de la liste…</button></div></div>`;
+  }
+  $('result').innerHTML = html;
+  const b = $('assocBtn'); if (b) b.onclick = () => startAssoc(h.isbn);
+}
+async function handleIsbn(isbn) {
+  const ids = idx[isbn];
+  if (ids && ids.length) {
+    vibrate([90, 60, 90]);
+    const h = { isbn, ts: Date.now(), ids: [...ids], state: 'found' };
+    const old = hist.find(x => x.isbn === isbn); if (old && old.title) h.title = old.title;
+    pushHist(h); show(h); return;
+  }
+  if (navigator.onLine) {
+    show({ isbn, state: 'checking' });
+    try {
+      const h = await checkOnline(isbn);
+      vibrate(h.ids.length ? [90, 60, 90] : [40]);
+      pushHist(h); if (!lastShown || lastShown.isbn === isbn) show(h); return;
+    } catch { /* réseau défaillant : on bascule en hors ligne */ }
+  }
+  vibrate([40]);
+  if (!pend.includes(isbn)) { pend.push(isbn); store('edu.pend', pend); }
+  const h = { isbn, ts: Date.now(), ids: [], state: 'unknown' };
+  pushHist(h); show(h);
+}
+async function checkOnline(isbn) {
+  const cands = await describeIsbn(isbn);
+  const ids = D.filter(e => cands.some(c => candMatch(e, c))).map(e => e.i);
+  ids.forEach(i => addIsbn(isbn, i)); if (ids.length) saveIdx();
+  const c = cands[0];
+  return { isbn, ts: Date.now(), ids, state: ids.length ? 'found' : 'no', title: c ? `${c.title}${c.authors[0] ? ' — ' + c.authors[0] : ''}` : '' };
+}
+async function flushPending() {
+  if (!navigator.onLine || !pend.length) return;
+  for (const isbn of [...pend]) {
+    try {
+      const h = await checkOnline(isbn);
+      const old = hist.find(x => x.isbn === isbn); if (old) h.ts = old.ts;
+      pend = pend.filter(x => x !== isbn); store('edu.pend', pend);
+      hist = hist.map(x => x.isbn === isbn ? h : x); store('edu.hist', hist);
+      if (lastShown && lastShown.isbn === isbn) show(h);
+    } catch { break; }
+    await sleep(600);
+  }
+  renderHist(); refreshStatus();
+}
+function vibrate(p) { try { navigator.vibrate && navigator.vibrate(p); } catch {} }
+
+/* ---------- Caméra et lecture du code-barres ---------- */
+let stream = null, detector = null, zx = null, loopOn = false, lastCode = '', lastAt = 0, wake = null, torch = false;
+async function startScan() {
+  if (stream) return stopScan();
+  if (!navigator.mediaDevices?.getUserMedia) { $('result').innerHTML = '<div class="card"><div class="verdict no">Caméra indisponible</div><p class="small">Ouvrez l\'appli en https dans Chrome, ou tapez l\'ISBN.</p></div>'; return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+  } catch (err) {
+    $('result').innerHTML = `<div class="card"><div class="verdict no">Accès à la caméra refusé</div><p class="small">Autorisez la caméra pour cette appli dans les réglages de Chrome, ou tapez l'ISBN.</p></div>`;
+    stream = null; return;
+  }
+  const v = $('video'); v.srcObject = stream; v.hidden = false; $('aim').hidden = false; $('idle').hidden = true;
+  await v.play().catch(() => {});
+  $('scanBtn').textContent = 'Arrêter le scan';
+  try { wake = await navigator.wakeLock?.request('screen'); } catch {}
+  const track = stream.getVideoTracks()[0];
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  $('torchBtn').hidden = !caps.torch;
+  let native = false;
+  if ('BarcodeDetector' in window) {
+    try { const f = await BarcodeDetector.getSupportedFormats(); native = f.includes('ean_13'); } catch {}
+  }
+  if (native) {
+    detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'] });
+    loopOn = true; detectLoop();
+  } else {
+    await loadZxing();
+    const hints = new Map(); hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13]);
+    zx = new ZXing.BrowserMultiFormatReader(hints, 250);
+    zx.decodeFromStream(stream, v, res => { if (res) onCode(res.getText()); }).catch(() => {});
+  }
+}
+async function detectLoop() {
+  const v = $('video');
+  while (loopOn && detector) {
+    try { if (v.readyState >= 2) for (const c of await detector.detect(v)) onCode(c.rawValue); } catch {}
+    await sleep(120);
+  }
+}
+function loadZxing() {
+  if (window.ZXing) return Promise.resolve();
+  return new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'zxing.min.js'; s.onload = ok; s.onerror = ko; document.head.appendChild(s); });
+}
+function stopScan() {
+  loopOn = false; detector = null;
+  if (zx) { try { zx.reset(); } catch {} zx = null; }
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; torch = false;
+  const v = $('video'); v.srcObject = null; v.hidden = true; $('aim').hidden = true; $('idle').hidden = false;
+  $('torchBtn').hidden = true; $('scanBtn').textContent = 'Scanner';
+  try { wake && wake.release(); } catch {} wake = null;
+}
+function onCode(raw) {
+  const now = Date.now();
+  if (raw === lastCode && now - lastAt < 4000) return;
+  lastCode = raw; lastAt = now;
+  const isbn = M.toIsbn13(raw);
+  if (!isbn) { $('result').innerHTML = `<div class="card"><div class="verdict no">Ce code-barres n'est pas un ISBN</div><div class="isbn">${esc(raw)}</div><p class="small">Sur certains livres, l'ISBN est imprimé au-dessus d'un autre code (prix). Visez celui qui commence par 978 ou 979.</p></div>`; return; }
+  handleIsbn(isbn);
+}
+$('scanBtn').onclick = startScan;
+$('torchBtn').onclick = async () => {
+  const t = stream && stream.getVideoTracks()[0]; if (!t) return;
+  torch = !torch; try { await t.applyConstraints({ advanced: [{ torch }] }); } catch {}
+  $('torchBtn').textContent = torch ? 'Éteindre' : 'Lampe';
+};
+document.addEventListener('visibilitychange', () => { if (document.hidden && stream) stopScan(); });
+$('manual').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const isbn = M.toIsbn13($('isbnIn').value);
+  if (!isbn) { $('result').innerHTML = '<div class="card"><div class="verdict no">ISBN invalide</div><p class="small">Vérifiez les 10 ou 13 chiffres (le dernier peut être un X).</p></div>'; return; }
+  $('isbnIn').value = ''; $('isbnIn').blur(); handleIsbn(isbn);
+});
+
+/* ---------- Onglets ---------- */
+const TABS = ['hist', 'list', 'prep'];
+function tab(name) {
+  TABS.forEach(t => { $('tab-' + t).setAttribute('aria-selected', t === name); $('p-' + t).hidden = t !== name; });
+}
+TABS.forEach(t => $('tab-' + t).onclick = () => tab(t));
+
+/* ---------- Historique ---------- */
+function renderHist() {
+  const f = $('histFilter').value;
+  const rows = hist.filter(h => f === 'all' || (h.ids && h.ids.length));
+  const nf = hist.filter(h => h.ids && h.ids.length).length;
+  $('histFilter').options[0].textContent = `Trouvés dans les listes (${nf})`;
+  $('histList').innerHTML = rows.length ? rows.map(h => {
+    const ents = (h.ids || []).map(i => D[i]).filter(Boolean);
+    const when = new Date(h.ts).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const head = ents.length ? ents.map(e => `<div class="t">${esc(e.t)}</div><div class="meta">${esc(e.a || 'Anonyme')} · ${esc(label(e))}</div>`).join('')
+      : `<div class="t">${esc(h.title || 'Titre inconnu')}</div><div class="meta">${h.state === 'unknown' ? 'À vérifier en ligne' : 'Hors liste'}</div>`;
+    return `<li>${head}<div class="isbn">${h.isbn} · ${when}</div></li>`;
+  }).join('') : `<li class="empty">${f === 'found' ? 'Aucun livre de la liste scanné pour l\'instant.' : 'Aucun scan.'}</li>`;
+}
+$('histFilter').onchange = renderHist;
+let clearArm = 0;
+$('clearHist').onclick = () => {
+  if (Date.now() - clearArm > 3000) { clearArm = Date.now(); $('clearHist').textContent = 'Confirmer ?'; setTimeout(() => $('clearHist').textContent = 'Effacer', 3000); return; }
+  hist = []; store('edu.hist', hist); renderHist(); $('clearHist').textContent = 'Effacer';
+};
+
+/* ---------- Listes ---------- */
+function renderList() {
+  const q = M.norm($('q').value), c = $('cyc').value;
+  const words = q ? q.split(' ') : [];
+  const rows = D.filter(e => (!c || String(e.c) === c) && words.every(w => M.norm(e.t + ' ' + e.a + ' ' + e.k).includes(w)));
+  $('listCount').textContent = `${rows.length} titre${rows.length > 1 ? 's' : ''}${rows.length > 120 ? ' (120 premiers affichés)' : ''}`;
+  $('bookList').innerHTML = rows.slice(0, 120).map(e => `<li class="${assocIsbn ? 'pick' : ''}" data-id="${e.i}">
+    <div class="t">${esc(e.t)}</div><div class="meta">${esc(e.a || 'Anonyme')} · ${esc(e.e)}</div>
+    <div class="meta">${esc(label(e))}${e.g ? ' · ' + tagTxt(e) : ''}${done[e.i] > 0 ? ` · <span class="ok">${done[e.i]} ISBN</span>` : done[e.i] === 0 ? ' · aucun ISBN trouvé' : ''}</div></li>`).join('')
+    || '<li class="empty">Aucun titre ne correspond.</li>';
+}
+$('q').oninput = renderList; $('cyc').onchange = renderList;
+function startAssoc(isbn) {
+  assocIsbn = isbn; $('assocText').textContent = `Touchez le titre qui correspond à l'ISBN ${isbn}.`;
+  $('assocBanner').hidden = false; tab('list'); renderList(); $('q').focus();
+}
+function endAssoc() { assocIsbn = null; $('assocBanner').hidden = true; renderList(); }
+$('assocCancel').onclick = endAssoc;
+$('bookList').onclick = ev => {
+  const li = ev.target.closest('li[data-id]'); if (!li || !assocIsbn) return;
+  const id = +li.dataset.id, isbn = assocIsbn;
+  addIsbn(isbn, id); saveIdx();
+  pend = pend.filter(x => x !== isbn); store('edu.pend', pend);
+  const old = hist.find(x => x.isbn === isbn);
+  const h = { isbn, ts: Date.now(), ids: idx[isbn], state: 'found', title: old && old.title };
+  pushHist(h); show(h); endAssoc(); refreshStatus(); window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+/* ---------- Préparation de l'index hors ligne ---------- */
+let prepOn = false;
+function renderPrep(extra) {
+  const n = Object.keys(done).length, pct = D.length ? Math.round(n / D.length * 100) : 0;
+  $('bar').style.width = pct + '%';
+  const found = Object.values(done).filter(x => x > 0).length;
+  $('prepInfo').textContent = `${n} / ${D.length} titres traités · ${found} avec au moins un ISBN · ${nIsbn().toLocaleString('fr-FR')} ISBN en mémoire${extra ? ' · ' + extra : ''}`;
+  $('prepBtn').textContent = prepOn ? 'Mettre en pause' : n >= D.length ? 'Relancer (mise à jour complète)' : n ? 'Reprendre la préparation' : 'Lancer la préparation';
+}
+async function isbnsFor(e) {
+  const qt = M.queryTitle(e), sn = M.surnames(e)[0];
+  const gbUrl = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent('intitle:' + qt + (sn ? ' inauthor:' + sn : ''))}&maxResults=40&printType=books&langRestrict=fr`;
+  const olUrl = `https://openlibrary.org/search.json?title=${encodeURIComponent(qt)}${sn ? '&author=' + encodeURIComponent(sn) : ''}&fields=title,subtitle,author_name,isbn&limit=60`;
+  let gb = await Promise.allSettled([getJSON(gbUrl, 12000), getJSON(olUrl, 15000)]);
+  if (gb[0].status === 'rejected' && /429/.test(gb[0].reason)) { renderPrep('Google Books ralentit, pause 20 s'); await sleep(20000); gb[0] = (await Promise.allSettled([getJSON(gbUrl, 12000)]))[0]; }
+  const [g, o] = gb;
+  if (g.status === 'rejected' && o.status === 'rejected') throw new Error('réseau');
+  const found = new Set();
+  if (g.status === 'fulfilled') for (const it of g.value.items || []) {
+    const v = it.volumeInfo || {};
+    if (!candMatch(e, { title: v.title || '', sub: v.subtitle || '', authors: v.authors || [] })) continue;
+    for (const id of v.industryIdentifiers || []) { const i = M.toIsbn13(id.identifier); if (i && M.isFrench(i)) found.add(i); }
+  }
+  if (o.status === 'fulfilled') for (const d of o.value.docs || []) {
+    if (!candMatch(e, { title: d.title || '', sub: d.subtitle || '', authors: d.author_name || [] })) continue;
+    for (const raw of d.isbn || []) { const i = M.toIsbn13(raw); if (i && M.isFrench(i)) found.add(i); }
+  }
+  return [...found];
+}
+async function runPrep() {
+  if (prepOn) { prepOn = false; renderPrep(); return; }
+  if (!navigator.onLine) { renderPrep('pas de réseau'); return; }
+  if (Object.keys(done).length >= D.length) { done = {}; }
+  prepOn = true; renderPrep();
+  let wl = null; try { wl = await navigator.wakeLock?.request('screen'); } catch {}
+  let fails = 0;
+  for (const e of D) {
+    if (!prepOn) break;
+    if (done[e.i] !== undefined) continue;
+    const t0 = Date.now();
+    try {
+      const list = await isbnsFor(e);
+      list.forEach(i => addIsbn(i, e.i)); done[e.i] = list.length; fails = 0;
+      saveIdx();
+    } catch { fails++; if (fails >= 5) { renderPrep('réseau perdu, préparation en pause'); break; } }
+    renderPrep(); refreshStatus();
+    await sleep(Math.max(0, 900 - (Date.now() - t0)));
+  }
+  prepOn = false; try { wl && wl.release(); } catch {}
+  renderPrep(Object.keys(done).length >= D.length ? 'terminé, l\'appli marche hors ligne' : ''); renderList();
+}
+$('prepBtn').onclick = runPrep;
+
+/* ---------- Démarrage ---------- */
+window.addEventListener('online', () => { refreshStatus(); flushPending(); });
+window.addEventListener('offline', refreshStatus);
+fetch('data.json').then(r => r.json()).then(data => {
+  D = data; refreshStatus(); renderHist(); renderList(); renderPrep();
+  if (!prepared()) tab('prep');
+  flushPending();
+}).catch(() => { $('status').textContent = 'Impossible de charger les listes. Rechargez la page.'; });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
